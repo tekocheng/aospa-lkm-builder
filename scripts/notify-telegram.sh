@@ -19,14 +19,19 @@ text="${icon} ${word}: marble / ${SOURCE_BRANCH:-?} / ${KSU_VARIANT:-?} LKM (r${
 [[ -n "${NOMOUNT_REF:-}" ]] && text+=$'\n'"NoMount: ${NOMOUNT_REF:0:12}"
 [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
 
-# The token goes through curl's config on stdin so it never appears in the process list.
-if curl -fsS --max-time 20 --config - \
-    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-    --data-urlencode "text=${text}" \
-    --data-urlencode "disable_web_page_preview=true" \
-    <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\"" > /dev/null; then
-  echo "Telegram notification sent"
-else
-  echo "::warning::Telegram notification failed"
+api() { printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"; }
+send_message() {
+  curl -fsS --max-time 20 --config - --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=${text}" --data-urlencode "disable_web_page_preview=true" <<< "$(api sendMessage)" > /dev/null
+}
+zip_path="${ZIP_PATH:-}"
+if [[ "${JOB_STATUS:-unknown}" == "success" && "${SEND_ZIP:-true}" != "false" && -s "${zip_path}" ]]; then
+  size="$(stat -c%s "${zip_path}")"; max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
+  if (( size <= max_zip_bytes )); then
+    if curl -fsS --max-time 600 --config - --form-string "chat_id=${TELEGRAM_CHAT_ID}" --form-string "caption=${text:0:1000}" -F "document=@${zip_path}" <<< "$(api sendDocument)" > /dev/null; then
+      echo "Telegram notification sent with ${zip_path}"; exit 0
+    fi
+    echo "::warning::Telegram ZIP upload failed; sending text message instead"
+  else text+=$'\n'"ZIP is $(( size / 1048576 )) MB, too large for Telegram. Download it from the run page."; fi
 fi
+if send_message; then echo "Telegram notification sent"; else echo "::warning::Telegram notification failed"; fi
 exit 0
