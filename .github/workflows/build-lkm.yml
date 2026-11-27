@@ -167,3 +167,16 @@ jobs:
           if-no-files-found: error
           compression-level: 9
           retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/notify-telegram.sh
