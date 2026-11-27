@@ -180,7 +180,7 @@ jobs:
           set -euo pipefail
           mkdir -p telegram-package
           for f in kernel_platform/xiaomi/sm8450/out/kernelsu.ko kernel_platform/xiaomi/sm8450/out/nomount.ko build-info.txt resolved-manifest.xml; do
-            [[ -s "$f" ]] && cp "$f" telegram-package/
+            if [[ -s "$f" ]]; then cp "$f" telegram-package/; fi
           done
           if compgen -G 'telegram-package/*.ko' > /dev/null; then
             (cd telegram-package && zip -9 "../kernelsu-lkm-${{ inputs.ksu_variant }}-r${{ github.run_number }}.zip" ./*)
@@ -197,6 +197,8 @@ jobs:
           KSU_VARIANT: ${{ inputs.ksu_variant }}
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          KSU_REF: ${{ env.KSU_REF }}
+          NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
           ZIP_PATH: kernelsu-lkm-${{ inputs.ksu_variant }}-r${{ github.run_number }}.zip
           SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
         run: bash scripts/notify-telegram.sh
