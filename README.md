@@ -97,6 +97,10 @@ Sources are not pinned, so there is nothing to bump: each run builds the latest 
 
 If a build breaks after an upstream change, compare the commits recorded in `build-info.txt` between a good and a bad run.
 
+## Telegram notifications
+
+The build job can send a Telegram message when it succeeds, fails, or is cancelled. It is off until you add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. The message names the source branch and KernelSU variant, and includes the resolved KernelSU and NoMount commits and the run link when they exist. A failed notification never fails the build.
+
 ## Cleanup workflow
 
 **Cleanup Workflow Runs** can be started manually from Actions. It manages completed GitHub Actions run history according to its configured retention mode. It does not delete source code or releases.
