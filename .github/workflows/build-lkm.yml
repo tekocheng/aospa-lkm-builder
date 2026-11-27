@@ -23,6 +23,11 @@ on:
           - BakaSU
           - SukiSU-Ultra
           - KernelSU-Next
+      notify_telegram:
+        description: Send a Telegram notification when the build finishes
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -169,7 +174,7 @@ jobs:
           retention-days: 14
 
       - name: Notify Telegram
-        if: always()
+        if: always() && inputs.notify_telegram
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
