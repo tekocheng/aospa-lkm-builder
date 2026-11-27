@@ -99,7 +99,7 @@ If a build breaks after an upstream change, compare the commits recorded in `bui
 
 ## Telegram notifications
 
-The build job can send a Telegram message when it succeeds, fails, or is cancelled. It is off until you add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. The message names the source branch and KernelSU variant, and includes the resolved KernelSU and NoMount commits and the run link when they exist. A failed notification never fails the build.
+The workflow has an optional **Notify Telegram** checkbox (unchecked by default). Enable it when starting a run to send a message when the build succeeds, fails, or is cancelled. Forks can leave it unchecked and build normally. When enabled, add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. The message names the source branch and KernelSU variant, and includes the resolved KernelSU and NoMount commits and the run link when they exist. A failed notification never fails the build.
 
 ## Cleanup workflow
 
