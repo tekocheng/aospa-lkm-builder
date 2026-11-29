@@ -1,0 +1,26 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/**"
+      - "scripts/**"
+      - "android_kernel_xiaomi_sm8450/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Check scripts and workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v7.0.1
+
+      - name: Validate
+        run: bash scripts/validate.sh
