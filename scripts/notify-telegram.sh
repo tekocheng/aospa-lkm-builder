@@ -15,9 +15,19 @@ case "${JOB_STATUS:-unknown}" in
 esac
 
 text="${icon} ${word}: marble / ${SOURCE_BRANCH:-?} / ${KSU_VARIANT:-?} LKM (r${RUN_NUMBER:-?})"
-[[ -n "${KSU_REF:-}" ]] && text+=$'\n'"KernelSU: ${KSU_REF:0:12}"
+# A successful build shows the manager app link with the short commit, as g<8 hex> like in APK file names.
+# A failed or cancelled one shows the plain commit and the run link for the logs.
+if [[ "${JOB_STATUS:-unknown}" == "success" && -n "${APK_URL:-}" ]]; then
+  app="${KSU_VARIANT:-KernelSU} app: ${APK_URL}"
+  [[ -n "${KSU_REF:-}" ]] && app+=" (g${KSU_REF:0:8})"
+  text+=$'\n'"${app}"
+else
+  [[ -n "${KSU_REF:-}" ]] && text+=$'\n'"KernelSU: ${KSU_REF:0:12}"
+fi
 [[ -n "${NOMOUNT_REF:-}" ]] && text+=$'\n'"NoMount: ${NOMOUNT_REF:0:12}"
-[[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
+  [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+fi
 
 api() { printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"; }
 send_message() {

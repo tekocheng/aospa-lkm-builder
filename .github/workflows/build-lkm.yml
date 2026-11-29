@@ -67,22 +67,27 @@ jobs:
             KernelSU-Official)
               echo "repo=tiann/KernelSU" >> "$GITHUB_OUTPUT"
               echo "branch=main" >> "$GITHUB_OUTPUT"
+              echo "apk=https://t.me/KernelSU_group/3234" >> "$GITHUB_OUTPUT"
               ;;
             KOWX712)
               echo "repo=KOWX712/KernelSU" >> "$GITHUB_OUTPUT"
               echo "branch=master" >> "$GITHUB_OUTPUT"
+              echo "apk=https://t.me/kowsu_build" >> "$GITHUB_OUTPUT"
               ;;
             BakaSU)
               echo "repo=Baka-SU/BakaSU" >> "$GITHUB_OUTPUT"
               echo "branch=main" >> "$GITHUB_OUTPUT"
+              echo "apk=https://t.me/BakaSU_Grp/4" >> "$GITHUB_OUTPUT"
               ;;
             SukiSU-Ultra)
               echo "repo=SukiSU-Ultra/SukiSU-Ultra" >> "$GITHUB_OUTPUT"
               echo "branch=main" >> "$GITHUB_OUTPUT"
+              echo "apk=https://github.com/SukiSU-Ultra/SukiSU-Ultra/releases" >> "$GITHUB_OUTPUT"
               ;;
             KernelSU-Next)
               echo "repo=KernelSU-Next/KernelSU-Next" >> "$GITHUB_OUTPUT"
               echo "branch=dev" >> "$GITHUB_OUTPUT"
+              echo "apk=https://t.me/ksunext_ci" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "Unsupported KernelSU variant: $KSU_VARIANT" >&2
@@ -198,6 +203,7 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           KSU_REF: ${{ env.KSU_REF }}
+          APK_URL: ${{ steps.ksu.outputs.apk }}
           NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
           ZIP_PATH: kernelsu-lkm-${{ inputs.ksu_variant }}-r${{ github.run_number }}.zip
           SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
