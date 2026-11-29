@@ -15,7 +15,7 @@ Run **Actions → KernelSU LKM → Run workflow**, select the AOSPA source branc
 | `KernelSU-Official` **(default)** | [tiann/KernelSU](https://github.com/tiann/KernelSU) | `main` | `kernelsu.ko` |
 | `KOWX712` | [KOWX712/KernelSU](https://github.com/KOWX712/KernelSU) | `master` | `kernelsu.ko` |
 | `BakaSU` | [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) | `main` | `kernelsu.ko` |
-| `SukiSU-Ultra` | [SukiSU-Ultra/SukiSU-Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra) | `main` | `kernelsu.ko` |
+| `SukiSU-Nova` | [SukiSU-Nova/SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) | `main` | `kernelsu.ko` |
 | `KernelSU-Next` | [KernelSU-Next/KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) | `dev` | `kernelsu.ko` |
 
 Each choice is mapped to an upstream repository and branch in the workflow. No commit or tag is pinned: every run builds the latest head of that branch, and the resolved commit is recorded in `build-info.txt`.
@@ -108,7 +108,7 @@ The workflow has an optional **Notify Telegram** checkbox (unchecked by default)
 ## Credits
 
 - AOSPA ShadeDark kernel and build infrastructure contributors.
-- The maintainers of [KernelSU Official](https://github.com/tiann/KernelSU), [KOWX712/KernelSU](https://github.com/KOWX712/KernelSU), [BakaSU](https://github.com/Baka-SU/BakaSU), [SukiSU-Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra), and [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next).
+- The maintainers of [KernelSU Official](https://github.com/tiann/KernelSU), [KOWX712/KernelSU](https://github.com/KOWX712/KernelSU), [BakaSU](https://github.com/Baka-SU/BakaSU), [SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova), and [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next).
 - [NoMount](https://github.com/maxsteeel/nomount) upstream maintainers.
 
 ## Disclaimer
