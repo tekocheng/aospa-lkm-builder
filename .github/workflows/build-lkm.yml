@@ -147,7 +147,10 @@ jobs:
           set -euo pipefail
           cd kernel_platform/xiaomi/sm8450
           export PATH="$(realpath ../../clang/${CLANG_DIR}/bin):$PATH"
-          ./build.sh marble --only-modules
+          # The output is also kept in a file: KernelSU prints "-- <name> version: <number>" while it builds.
+          ./build.sh marble --only-modules 2>&1 | tee "${GITHUB_WORKSPACE}/build-output.log"
+          ksu_version="$(grep -m1 -E '^-- .*SU[^:]* version: [0-9]+ *$' "${GITHUB_WORKSPACE}/build-output.log" | sed -E 's/.* version: ([0-9]+) *$/\1/' || true)"
+          echo "KSU_VERSION=${ksu_version}" >> "$GITHUB_ENV"
           grep -q '^CONFIG_KSU=m$' out/.config
           grep -q '^CONFIG_NOMOUNT=m$' out/.config
           test -s out/kernelsu.ko
@@ -203,6 +206,7 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           KSU_REF: ${{ env.KSU_REF }}
+          KSU_VERSION: ${{ env.KSU_VERSION }}
           APK_URL: ${{ steps.ksu.outputs.apk }}
           NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
           ZIP_PATH: kernelsu-lkm-${{ inputs.ksu_variant }}-r${{ github.run_number }}.zip

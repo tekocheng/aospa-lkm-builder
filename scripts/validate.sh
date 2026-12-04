@@ -61,8 +61,14 @@ reject() { ! grep -q -- "$2" "$tmp/args.txt" || { echo "Telegram message ($1) mu
 run_notify success
 expect success 'Demo app: https://example.invalid/app (g01234567)'
 reject success 'example.invalid/run'
+expect success 'not a flashable kernel zip'
+KSU_VERSION=33757 run_notify success
+expect success 'Demo app: https://example.invalid/app (33757)'
+KSU_VERSION=abc run_notify success
+expect success 'Demo app: https://example.invalid/app (g01234567)'
 run_notify failure
 expect failure 'example.invalid/run'
 reject failure 'app: '
-echo "ok  success shows the app link, failure shows the run link"
+reject failure 'not a flashable kernel zip'
+echo "ok  success shows the app link, version and zip note; failure shows the run link"
 echo "All checks passed."

@@ -15,11 +15,16 @@ case "${JOB_STATUS:-unknown}" in
 esac
 
 text="${icon} ${word}: marble / ${SOURCE_BRANCH:-?} / ${KSU_VARIANT:-?} LKM (r${RUN_NUMBER:-?})"
-# A successful build shows the manager app link with the short commit, as g<8 hex> like in APK file names.
-# A failed or cancelled one shows the plain commit and the run link for the logs.
+# A successful build shows the manager app link with the version the kernel printed during the build. Without it,
+# the short commit as g<8 hex>, like in APK file names. A failed or cancelled one shows the plain commit and the
+# run link for the logs.
 if [[ "${JOB_STATUS:-unknown}" == "success" && -n "${APK_URL:-}" ]]; then
   app="${KSU_VARIANT:-KernelSU} app: ${APK_URL}"
-  [[ -n "${KSU_REF:-}" ]] && app+=" (g${KSU_REF:0:8})"
+  if [[ "${KSU_VERSION:-}" =~ ^[0-9]+$ ]]; then
+    app+=" (${KSU_VERSION})"
+  elif [[ -n "${KSU_REF:-}" ]]; then
+    app+=" (g${KSU_REF:0:8})"
+  fi
   text+=$'\n'"${app}"
 else
   [[ -n "${KSU_REF:-}" ]] && text+=$'\n'"KernelSU: ${KSU_REF:0:12}"
@@ -27,6 +32,9 @@ fi
 [[ -n "${NOMOUNT_REF:-}" ]] && text+=$'\n'"NoMount: ${NOMOUNT_REF:0:12}"
 if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
   [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+else
+  # The zip holds modules, not a kernel, and is easy to flash by mistake.
+  text+=$'\n\n'"Modules only (kernelsu.ko and nomount.ko). This is not a flashable kernel zip."
 fi
 
 api() { printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"; }
