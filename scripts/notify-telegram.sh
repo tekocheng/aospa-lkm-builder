@@ -29,12 +29,21 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && -n "${APK_URL:-}" ]]; then
 else
   [[ -n "${KSU_REF:-}" ]] && text+=$'\n'"KernelSU: ${KSU_REF:0:12}"
 fi
-[[ -n "${NOMOUNT_REF:-}" ]] && text+=$'\n'"NoMount: ${NOMOUNT_REF:0:12}"
+if [[ "${INCLUDE_NOMOUNT:-true}" != "false" && -n "${NOMOUNT_REF:-}" ]]; then
+  text+=$'\n'"NoMount: ${NOMOUNT_REF:0:12}"
+fi
+if [[ "${JOB_STATUS:-unknown}" == "success" && -n "${LKM_VERMAGIC:-}" ]]; then
+  text+=$'\n'"Vermagic: ${LKM_VERMAGIC}"
+fi
 if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
   [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
 else
   # The zip holds modules, not a kernel, and is easy to flash by mistake.
-  text+=$'\n\n'"Modules only (kernelsu.ko and nomount.ko). This is not a flashable kernel zip."
+  if [[ "${INCLUDE_NOMOUNT:-true}" == "false" ]]; then
+    text+=$'\n\n'"Module only (kernelsu.ko). This is not a flashable kernel zip."
+  else
+    text+=$'\n\n'"Modules only (kernelsu.ko and nomount.ko). This is not a flashable kernel zip."
+  fi
 fi
 
 api() { printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"; }
@@ -49,7 +58,11 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${SEND_ZIP:-true}" != "false" &&
       echo "Telegram notification sent with ${zip_path}"; exit 0
     fi
     echo "::warning::Telegram ZIP upload failed; sending text message instead"
-  else text+=$'\n'"ZIP is $(( size / 1048576 )) MB, too large for Telegram. Download it from the run page."; fi
+    [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+  else
+    text+=$'\n'"ZIP is $(( size / 1048576 )) MB, too large for Telegram. Download it from the run page."
+    [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+  fi
 fi
 if send_message; then echo "Telegram notification sent"; else echo "::warning::Telegram notification failed"; fi
 exit 0

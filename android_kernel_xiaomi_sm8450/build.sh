@@ -5,7 +5,7 @@
 
 SECONDS=0 # start builtin bash timer
 KP_ROOT="$(realpath ../..)"
-TC_DIR="$KP_ROOT/prebuilts-master/clang/host/linux-x86/clang-r596125"
+TC_DIR="${TC_DIR:-$KP_ROOT/clang/${CLANG_DIR:-clang-r596125}}"
 PREBUILTS_DIR="$KP_ROOT/prebuilts/kernel-build-tools/linux-x86"
 BRANCH="calcite"
 KERNEL_NAME="calcite"
@@ -18,6 +18,8 @@ ONLY_CONFIG=false
 ONLY_KERNEL=false
 ONLY_DTB=false
 ONLY_MODULES=false
+ONLY_LKM=false
+INCLUDE_NOMOUNT="${INCLUDE_NOMOUNT:-true}"
 TARGET=
 DTB_WILDCARD="*"
 DTBO_WILDCARD="*"
@@ -30,6 +32,8 @@ while [ $# -gt 0 ]; do
         -k | --only-kernel) ONLY_KERNEL=true ;;
         -d | --only-dtb) ONLY_DTB=true ;;
         -m | --only-modules) ONLY_MODULES=true ;;
+        -l | --only-lkm) ONLY_LKM=true ;;
+        --no-nomount) INCLUDE_NOMOUNT=false ;;
         *) TARGET="$1" ;;
     esac
     shift
@@ -114,11 +118,11 @@ get_trees_rev() {
 }
 
 m() {
-    make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+    make -j"$(nproc --all)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
         KBUILD_BUILD_USER=github KBUILD_BUILD_HOST=ubuntu \
         DTC_EXT="$PREBUILTS_DIR/bin/dtc" \
         DTC_OVERLAY_TEST_EXT="$PREBUILTS_DIR/bin/ufdt_apply_overlay" \
-        TARGET_PRODUCT=$TARGET $@ || exit $?
+        TARGET_PRODUCT="$TARGET" "$@" || exit $?
 }
 
 build_kernel() {
@@ -128,15 +132,20 @@ build_kernel() {
     echo_i "Copied kernel to $KERNEL_COPY_TO."
 }
 
-build_modules() {
+build_lkm() {
     echo_i "Building kernel modules..."
     m modules
     rm -rf out/modules out/*.ko
     m INSTALL_MOD_PATH=modules INSTALL_MOD_STRIP=1 modules_install
     modules_out="out/modules/lib/modules/$(ls -t out/modules/lib/modules/ | head -n1)"
 
-    for name in kernelsu nomount; do
-        ko_path="$(find $modules_out -name "$name.ko" -print -quit)"
+    local required_modules="kernelsu"
+    if [ "$INCLUDE_NOMOUNT" = "true" ]; then
+        required_modules="kernelsu nomount"
+    fi
+
+    for name in $required_modules; do
+        ko_path="$(find "$modules_out" -name "$name.ko" -print -quit)"
         if [ -n "$ko_path" ]; then
             mv "$ko_path" out
             echo_i "Copied to out/$name.ko"
@@ -146,13 +155,17 @@ build_modules() {
         fi
     done
 
-    for required_module in kernelsu nomount; do
+    for required_module in $required_modules; do
         if [ ! -s "out/$required_module.ko" ]; then
             echo_e "Required output out/$required_module.ko is missing or empty!"
             exit 1
         fi
         echo_i "Validated out/$required_module.ko"
     done
+}
+
+build_modules() {
+    build_lkm
 
     echo_i "Building techpack modules..."
     for module in $MODULES; do
@@ -262,19 +275,25 @@ m ./scripts/kconfig/merge_config.sh $DEFCONFIGS vendor/${TARGET}_GKI.config
 scripts/config --file out/.config \
     --set-str LOCALVERSION "-${KERNEL_NAME}$(get_trees_rev)" \
     -d LOCALVERSION_AUTO \
-    -m CONFIG_KSU \
-    -m CONFIG_NOMOUNT
+    -m CONFIG_KSU
+if [ "$INCLUDE_NOMOUNT" = "true" ]; then
+    scripts/config --file out/.config -m CONFIG_NOMOUNT
+else
+    scripts/config --file out/.config -d CONFIG_NOMOUNT
+fi
 $NO_LTO && {
     scripts/config --file out/.config \
         --set-str LOCALVERSION "-${KERNEL_NAME}-nolto$(get_trees_rev)" \
         -d LTO_CLANG_FULL -e LTO_NONE
     echo_i "Disabled LTO!"
 }
+m olddefconfig
 
 $ONLY_CONFIG && exit
 
 if $ONLY_KERNEL; then build_kernel
 elif $ONLY_DTB; then build_dtbs
+elif $ONLY_LKM; then build_lkm
 elif $ONLY_MODULES; then build_modules
 else {
     build_kernel

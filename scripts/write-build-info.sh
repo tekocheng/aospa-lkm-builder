@@ -2,13 +2,39 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-KERNEL_TREE="$ROOT/kernel_platform/xiaomi/sm8450"
-INFO="$ROOT/build-info.txt"
+KERNEL_TREE="${KERNEL_TREE:-$ROOT/kernel_platform/xiaomi/sm8450}"
+INFO="${INFO:-$ROOT/build-info.txt}"
+INCLUDE_NOMOUNT="${INCLUDE_NOMOUNT:-true}"
 
 revision() {
   local path="$1"
   if git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     printf '%s' "$(git -C "$path" rev-parse HEAD)"
+  else
+    printf '%s' "unavailable"
+  fi
+}
+
+vermagic_of() {
+  local ko="$1" val="" modinfo_bin=""
+  if command -v modinfo >/dev/null 2>&1; then
+    modinfo_bin="$(command -v modinfo)"
+  elif [ -x /sbin/modinfo ]; then
+    modinfo_bin="/sbin/modinfo"
+  fi
+  if [ -n "$modinfo_bin" ]; then
+    val="$("$modinfo_bin" -F vermagic "$ko" 2>/dev/null | head -n1 || true)"
+  fi
+  if [ -z "$val" ] && command -v strings >/dev/null 2>&1; then
+    val="$(strings "$ko" | grep -m1 '^vermagic=' | cut -d= -f2- || true)"
+  fi
+  printf '%s' "${val:-unavailable}"
+}
+
+sha256_of() {
+  local file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
   else
     printf '%s' "unavailable"
   fi
@@ -32,17 +58,44 @@ revision() {
   echo "KernelSU variant: ${KSU_VARIANT:-unknown}"
   echo "KernelSU repository: ${KSU_REPO:-unknown}"
   echo "KernelSU ref: ${KSU_REF:-unknown}"
-  echo "NoMount repository: ${NOMOUNT_REPO:-maxsteeel/nomount}"
-  echo "NoMount ref: ${NOMOUNT_REF:-unknown}"
+  echo "KernelSU version: ${KSU_VERSION:-unknown}"
+  echo "NoMount enabled: ${INCLUDE_NOMOUNT}"
+  if [ "$INCLUDE_NOMOUNT" != "false" ]; then
+    echo "NoMount repository: ${NOMOUNT_REPO:-maxsteeel/nomount}"
+    echo "NoMount ref: ${NOMOUNT_REF:-unknown}"
+  fi
   echo
-  echo "Manifest repository: $(revision "$ROOT/.repo/manifests")"
+  manifest_rev="$(revision "$ROOT/.repo/manifests")"
+  if [ "$manifest_rev" = "unavailable" ]; then
+    manifest_rev="$(revision "$ROOT")"
+  fi
+  echo "Manifest repository: ${manifest_rev}"
   echo
   echo "Synced source revisions"
   echo "-----------------------"
   echo "Kernel: $(revision "$KERNEL_TREE")"
+  echo "Device kernel: $(revision "$ROOT/device/xiaomi/marble-kernel")"
   echo "Build tools: $(revision "$ROOT/kernel_platform/build")"
   echo "Device trees: $(revision "$ROOT/kernel_platform/xiaomi/sm8450-devicetrees")"
   echo "Vendor modules: $(revision "$ROOT/kernel_platform/xiaomi/sm8450-modules")"
+  echo
+  echo "Built LKM outputs"
+  echo "-----------------"
+  modules=(kernelsu.ko)
+  if [ "$INCLUDE_NOMOUNT" != "false" ]; then
+    modules+=(nomount.ko)
+  fi
+  for mod in "${modules[@]}"; do
+    ko_path="$KERNEL_TREE/out/$mod"
+    if [ -s "$ko_path" ]; then
+      echo "${mod}:"
+      echo "  Size: $(stat -c%s "$ko_path") bytes"
+      echo "  Vermagic: $(vermagic_of "$ko_path")"
+      echo "  SHA256: $(sha256_of "$ko_path")"
+    else
+      echo "${mod}: missing"
+    fi
+  done
   echo
   echo "Kernel configuration"
   echo "--------------------"

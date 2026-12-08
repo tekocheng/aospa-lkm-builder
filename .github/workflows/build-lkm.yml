@@ -13,7 +13,7 @@ on:
           - beryl
           - vauxite
       ksu_variant:
-        description: KernelSU variant to build as LKM
+        description: KernelSU variant to build as LKM (or All to build every variant)
         required: true
         type: choice
         default: KernelSU-Official
@@ -23,6 +23,22 @@ on:
           - BakaSU
           - SukiSU-Nova
           - KernelSU-Next
+          - All
+      include_nomount:
+        description: Build the NoMount companion LKM (nomount.ko) alongside KernelSU
+        required: false
+        type: boolean
+        default: true
+      ksu_ref:
+        description: Optional KernelSU commit, tag, or branch override (blank = latest branch head; not allowed with All)
+        required: false
+        type: string
+        default: ""
+      nomount_ref:
+        description: Optional NoMount commit, tag, or branch override (blank = latest upstream)
+        required: false
+        type: string
+        default: ""
       notify_telegram:
         description: Send a Telegram notification when the build finishes
         required: false
@@ -42,10 +58,41 @@ env:
   BUILD_TYPE: kernelsu-lkm
 
 jobs:
+  prepare:
+    name: Prepare build matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      variants: ${{ steps.matrix.outputs.variants }}
+    steps:
+      - name: Resolve variants
+        id: matrix
+        shell: bash
+        env:
+          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          KSU_REF: ${{ inputs.ksu_ref }}
+        run: |
+          set -euo pipefail
+          ksu_ref="$(printf '%s' "$KSU_REF" | xargs)"
+          if [[ "$KSU_VARIANT" == "All" ]]; then
+            if [[ -n "$ksu_ref" ]]; then
+              echo "Error: ksu_ref cannot be used when ksu_variant is All (each variant has its own repository)." >&2
+              exit 1
+            fi
+            echo 'variants=["KernelSU-Official","KOWX712","BakaSU","SukiSU-Nova","KernelSU-Next"]' >> "$GITHUB_OUTPUT"
+          else
+            printf 'variants=["%s"]\n' "$KSU_VARIANT" >> "$GITHUB_OUTPUT"
+          fi
+
   build-ksu-lkm:
-    name: Build ${{ inputs.ksu_variant }} LKM
+    name: Build ${{ matrix.ksu_variant }} LKM
+    needs: prepare
     runs-on: ubuntu-22.04
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        ksu_variant: ${{ fromJSON(needs.prepare.outputs.variants) }}
     steps:
       - name: Checkout builder
         uses: actions/checkout@v7.0.1
@@ -60,7 +107,7 @@ jobs:
         id: ksu
         shell: bash
         env:
-          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
         run: |
           set -euo pipefail
           case "$KSU_VARIANT" in
@@ -100,6 +147,7 @@ jobs:
         env:
           KSU_REPO: ${{ steps.ksu.outputs.repo }}
           KSU_BRANCH: ${{ steps.ksu.outputs.branch }}
+          KSU_REF_OVERRIDE: ${{ inputs.ksu_ref }}
         run: |
           set -euo pipefail
           cd kernel_platform/xiaomi/sm8450
@@ -109,11 +157,13 @@ jobs:
           # run inside the kernel repo and fail. Start clean for every variant.
           rm -rf KernelSU KernelSU-Next
 
-          # Always build the latest branch head (no commit/tag pin).
+          ksu_override="$(printf '%s' "${KSU_REF_OVERRIDE:-}" | xargs)"
+          target_ref="${ksu_override:-$KSU_BRANCH}"
+
           curl --fail --location --retry 5 --retry-all-errors \
-            "https://raw.githubusercontent.com/${KSU_REPO}/${KSU_BRANCH}/kernel/setup.sh" \
+            "https://raw.githubusercontent.com/${KSU_REPO}/${target_ref}/kernel/setup.sh" \
             -o /tmp/ksu-setup.sh
-          bash /tmp/ksu-setup.sh "${KSU_BRANCH}"
+          bash /tmp/ksu-setup.sh "${target_ref}"
 
           KSU_DIR=""
           for d in KernelSU KernelSU-Next; do
@@ -123,75 +173,137 @@ jobs:
 
           # Record the commit that was resolved, for build-info.txt.
           KSU_REF="$(git -C "$KSU_DIR" rev-parse HEAD)"
+          if [[ -n "$ksu_override" ]]; then
+            expected_ref="$(git -C "$KSU_DIR" rev-parse "${ksu_override}^{commit}" 2>/dev/null || git -C "$KSU_DIR" rev-parse "origin/${ksu_override}^{commit}")"
+            if [[ "$KSU_REF" != "$expected_ref" ]]; then
+              echo "Requested ksu_ref '${ksu_override}' resolved to ${expected_ref}, but checked out ${KSU_REF}" >&2
+              exit 1
+            fi
+          fi
           echo "KSU_REF=${KSU_REF}" >> "$GITHUB_ENV"
-          echo "Selected ${KSU_REPO} @ ${KSU_BRANCH} (${KSU_REF})"
+          echo "Selected ${KSU_REPO} @ ${target_ref} (${KSU_REF})"
 
-      - name: Include latest NoMount
+      - name: Include NoMount
+        if: inputs.include_nomount
         shell: bash
+        env:
+          NOMOUNT_REF_OVERRIDE: ${{ inputs.nomount_ref }}
         run: |
           set -euo pipefail
           cd kernel_platform/xiaomi/sm8450
-          curl --fail --location --retry 5 --retry-all-errors \
-            "https://raw.githubusercontent.com/${NOMOUNT_REPO}/HEAD/kernel/setup.sh" \
-            | bash -s
+          nomount_override="$(printf '%s' "${NOMOUNT_REF_OVERRIDE:-}" | xargs)"
+          if [[ -n "$nomount_override" ]]; then
+            curl --fail --location --retry 5 --retry-all-errors \
+              "https://raw.githubusercontent.com/${NOMOUNT_REPO}/${nomount_override}/kernel/setup.sh" \
+              -o /tmp/nomount-setup.sh
+            bash /tmp/nomount-setup.sh "${nomount_override}"
+          else
+            curl --fail --location --retry 5 --retry-all-errors \
+              "https://raw.githubusercontent.com/${NOMOUNT_REPO}/HEAD/kernel/setup.sh" \
+              | bash -s
+          fi
           NOMOUNT_REF="$(git -C NoMount rev-parse HEAD)"
+          if [[ -n "$nomount_override" ]]; then
+            expected_ref="$(git -C NoMount rev-parse "${nomount_override}^{commit}" 2>/dev/null || git -C NoMount rev-parse "origin/${nomount_override}^{commit}")"
+            if [[ "$NOMOUNT_REF" != "$expected_ref" ]]; then
+              echo "Requested nomount_ref '${nomount_override}' resolved to ${expected_ref}, but checked out ${NOMOUNT_REF}" >&2
+              exit 1
+            fi
+          fi
           echo "NOMOUNT_REF=${NOMOUNT_REF}" >> "$GITHUB_ENV"
           echo "Selected ${NOMOUNT_REPO} @ ${NOMOUNT_REF}"
 
-      - name: Build KernelSU and NoMount LKM
+      - name: Build LKM
         shell: bash
         env:
           KSU_REPO: ${{ steps.ksu.outputs.repo }}
-          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
         run: |
           set -euo pipefail
           cd kernel_platform/xiaomi/sm8450
           export PATH="$(realpath ../../clang/${CLANG_DIR}/bin):$PATH"
           # The output is also kept in a file: KernelSU prints "-- <name> version: <number>" while it builds.
-          ./build.sh marble --only-modules 2>&1 | tee "${GITHUB_WORKSPACE}/build-output.log"
+          ./build.sh marble --only-lkm 2>&1 | tee "${GITHUB_WORKSPACE}/build-output.log"
           ksu_version="$(grep -m1 -E '^-- .*SU[^:]* version: [0-9]+ *$' "${GITHUB_WORKSPACE}/build-output.log" | sed -E 's/.* version: ([0-9]+) *$/\1/' || true)"
           echo "KSU_VERSION=${ksu_version}" >> "$GITHUB_ENV"
           grep -q '^CONFIG_KSU=m$' out/.config
-          grep -q '^CONFIG_NOMOUNT=m$' out/.config
           test -s out/kernelsu.ko
-          test -s out/nomount.ko
-          file out/kernelsu.ko out/nomount.ko
 
-      - name: Generate build metadata
+          modinfo_bin=""
+          if command -v modinfo >/dev/null 2>&1; then
+            modinfo_bin="$(command -v modinfo)"
+          elif [ -x /sbin/modinfo ]; then
+            modinfo_bin="/sbin/modinfo"
+          fi
+          get_vermagic() {
+            local ko="$1" val=""
+            if [ -n "$modinfo_bin" ]; then
+              val="$("$modinfo_bin" -F vermagic "$ko" 2>/dev/null | head -n1 || true)"
+            fi
+            if [ -z "$val" ]; then
+              val="$(strings "$ko" | grep -m1 '^vermagic=' | cut -d= -f2- || true)"
+            fi
+            printf '%s' "$val"
+          }
+
+          lkm_vermagic="$(get_vermagic out/kernelsu.ko)"
+          echo "LKM_VERMAGIC=${lkm_vermagic}" >> "$GITHUB_ENV"
+          echo "kernelsu.ko vermagic: ${lkm_vermagic}"
+          file out/kernelsu.ko
+
+          if [[ "$INCLUDE_NOMOUNT" == "true" ]]; then
+            grep -q '^CONFIG_NOMOUNT=m$' out/.config
+            test -s out/nomount.ko
+            nomount_vermagic="$(get_vermagic out/nomount.ko)"
+            echo "nomount.ko vermagic: ${nomount_vermagic}"
+            if [[ -n "$lkm_vermagic" && -n "$nomount_vermagic" && "$lkm_vermagic" != "$nomount_vermagic" ]]; then
+              echo "Vermagic mismatch between kernelsu.ko and nomount.ko!" >&2
+              exit 1
+            fi
+            file out/nomount.ko
+          fi
+
+      - name: Generate build metadata and stage outputs
         shell: bash
         env:
           KSU_REPO: ${{ steps.ksu.outputs.repo }}
-          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
         run: |
           set -euo pipefail
           bash scripts/write-build-info.sh
           grep -q "KernelSU ref: ${KSU_REF}" build-info.txt
 
+          rm -rf lkm-dist
+          mkdir -p lkm-dist
+          cp kernel_platform/xiaomi/sm8450/out/kernelsu.ko build-info.txt resolved-manifest.xml lkm-dist/
+          if [[ "$INCLUDE_NOMOUNT" == "true" ]]; then
+            cp kernel_platform/xiaomi/sm8450/out/nomount.ko lkm-dist/
+          fi
+          ls -lh lkm-dist/
+
       - name: Upload KernelSU LKM artifact
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: kernelsu-lkm-${{ inputs.ksu_variant }}
-          path: |
-            kernel_platform/xiaomi/sm8450/out/kernelsu.ko
-            kernel_platform/xiaomi/sm8450/out/nomount.ko
-            build-info.txt
-            resolved-manifest.xml
+          name: kernelsu-lkm-${{ matrix.ksu_variant }}
+          path: lkm-dist/*
           if-no-files-found: error
           compression-level: 9
           retention-days: 14
 
       - name: Package LKM files for Telegram
-        if: always() && inputs.notify_telegram
+        if: success() && inputs.notify_telegram
+        continue-on-error: true
         shell: bash
+        env:
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          mkdir -p telegram-package
-          for f in kernel_platform/xiaomi/sm8450/out/kernelsu.ko kernel_platform/xiaomi/sm8450/out/nomount.ko build-info.txt resolved-manifest.xml; do
-            if [[ -s "$f" ]]; then cp "$f" telegram-package/; fi
-          done
-          if compgen -G 'telegram-package/*.ko' > /dev/null; then
-            (cd telegram-package && zip -9 "../kernelsu-lkm-${{ inputs.ksu_variant }}-r${{ github.run_number }}.zip" ./*)
+          if compgen -G 'lkm-dist/*.ko' > /dev/null; then
+            (cd lkm-dist && zip -9 "../kernelsu-lkm-${KSU_VARIANT}-r${RUN_NUMBER}.zip" ./*)
           fi
 
       - name: Notify Telegram
@@ -202,13 +314,15 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           JOB_STATUS: ${{ job.status }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
-          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           KSU_REF: ${{ env.KSU_REF }}
           KSU_VERSION: ${{ env.KSU_VERSION }}
+          LKM_VERMAGIC: ${{ env.LKM_VERMAGIC }}
           APK_URL: ${{ steps.ksu.outputs.apk }}
           NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
-          ZIP_PATH: kernelsu-lkm-${{ inputs.ksu_variant }}-r${{ github.run_number }}.zip
+          ZIP_PATH: kernelsu-lkm-${{ matrix.ksu_variant }}-r${{ github.run_number }}.zip
           SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
         run: bash scripts/notify-telegram.sh
