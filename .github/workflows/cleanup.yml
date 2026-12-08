@@ -4,9 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       keep:
-        description: Number of latest finished runs to keep
+        description: Number of latest matching finished runs to keep
         type: number
         default: 3
+      workflow:
+        description: Which workflow's runs to clean up
+        type: choice
+        options:
+          - build-lkm.yml
+          - validate.yml
+          - cleanup.yml
+          - all
+        default: build-lkm.yml
       mode:
         description: Which runs to delete
         type: choice
@@ -30,15 +39,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           KEEP: ${{ inputs.keep }}
+          WORKFLOW: ${{ inputs.workflow }}
           MODE: ${{ inputs.mode }}
         run: |
-          gh api --paginate "repos/${REPO}/actions/runs?per_page=100&status=completed" \
-            --jq '.workflow_runs[] | "\(.id) \(.conclusion)"' \
+          set -euo pipefail
+          if [[ ! "$KEEP" =~ ^[0-9]+$ ]]; then
+            echo "keep must be a non-negative integer, got: $KEEP" >&2
+            exit 1
+          fi
+
+          if [[ "$WORKFLOW" == "all" ]]; then
+            endpoint="repos/${REPO}/actions/runs?per_page=100&status=completed"
+          else
+            endpoint="repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=100&status=completed"
+          fi
+
+          if [[ "$MODE" == "failed-only" ]]; then
+            jq_filter='.workflow_runs[] | select(.conclusion != "success") | "\(.id) \(.conclusion)"'
+          else
+            jq_filter='.workflow_runs[] | "\(.id) \(.conclusion)"'
+          fi
+
+          gh api --paginate "$endpoint" --jq "$jq_filter" \
             | tail -n +"$((KEEP + 1))" \
             | while read -r id conclusion; do
-                if [ "$MODE" = "failed-only" ] && [ "$conclusion" = "success" ]; then
-                  continue
-                fi
                 if gh api -X DELETE "repos/${REPO}/actions/runs/${id}" --silent; then
                   echo "Deleted run ${id} (${conclusion})"
                 else
