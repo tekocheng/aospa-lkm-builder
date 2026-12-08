@@ -15,7 +15,7 @@ runs:
   using: composite
   steps:
     - name: Free disk space
-      uses: endersonmenezes/free-disk-space@main
+      uses: endersonmenezes/free-disk-space@v4.1.1
       with:
         remove_android: true
         remove_dotnet: true
@@ -30,7 +30,7 @@ runs:
         testing: false
 
     - name: Set swap space
-      uses: pierotofy/set-swap-space@master
+      uses: pierotofy/set-swap-space@fc79b3f67fa8a838184ce84a674ca12238d2c761 # master
       with:
         swap-size-gb: 16
 
@@ -65,8 +65,10 @@ runs:
           calcite|beryl|vauxite) ;;
           *) echo "Unsupported source branch: $SOURCE_BRANCH" >&2; exit 1 ;;
         esac
-        sed -i -E "s/revision=\"(calcite|beryl|vauxite)\"/revision=\"${SOURCE_BRANCH}\"/g" manifest.xml
-        repo init -u https://github.com/tekocheng/aospa-kernel -b main -m manifest.xml --depth=1
+        MANIFEST_FILE="${RUNNER_TEMP:-/tmp}/manifest-${SOURCE_BRANCH}.xml"
+        sed -E "s/revision=\"(calcite|beryl|vauxite)\"/revision=\"${SOURCE_BRANCH}\"/g" manifest.xml > "$MANIFEST_FILE"
+        grep -q "revision=\"${SOURCE_BRANCH}\"" "$MANIFEST_FILE"
+        repo init --standalone-manifest -u "file://${MANIFEST_FILE}" --depth=1
         repo sync --fail-fast -j8
         test -d kernel_platform/xiaomi/sm8450
         cp -rvf android_kernel_xiaomi_sm8450/. kernel_platform/xiaomi/sm8450/
