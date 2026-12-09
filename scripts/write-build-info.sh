@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KERNEL_TREE="${KERNEL_TREE:-$ROOT/kernel_platform/xiaomi/sm8450}"
 INFO="${INFO:-$ROOT/build-info.txt}"
+INCLUDE_KSU="${INCLUDE_KSU:-true}"
 INCLUDE_NOMOUNT="${INCLUDE_NOMOUNT:-true}"
 
 revision() {
@@ -55,13 +56,17 @@ sha256_of() {
   echo "Runner: ${RUNNER_OS:-unknown}"
   echo "Build UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
   echo "Clang: ${CLANG_DIR:-unknown}"
-  echo "KernelSU variant: ${KSU_VARIANT:-unknown}"
-  echo "KernelSU repository: ${KSU_REPO:-unknown}"
-  echo "KernelSU ref: ${KSU_REF:-unknown}"
-  echo "KernelSU version: ${KSU_VERSION:-unknown}"
+  echo "KernelSU enabled: ${INCLUDE_KSU}"
+  if [ "$INCLUDE_KSU" != "false" ]; then
+    echo "KernelSU variant: ${KSU_VARIANT:-unknown}"
+    echo "KernelSU repository: ${KSU_REPO:-unknown}"
+    echo "KernelSU ref: ${KSU_REF:-unknown}"
+    echo "KernelSU version: ${KSU_VERSION:-unknown}"
+  fi
   echo "NoMount enabled: ${INCLUDE_NOMOUNT}"
   if [ "$INCLUDE_NOMOUNT" != "false" ]; then
     echo "NoMount repository: ${NOMOUNT_REPO:-maxsteeel/nomount}"
+    [ -n "${NOMOUNT_TAG:-}" ] && echo "NoMount tag: ${NOMOUNT_TAG}"
     echo "NoMount ref: ${NOMOUNT_REF:-unknown}"
   fi
   echo
@@ -81,7 +86,10 @@ sha256_of() {
   echo
   echo "Built LKM outputs"
   echo "-----------------"
-  modules=(kernelsu.ko)
+  modules=()
+  if [ "$INCLUDE_KSU" != "false" ]; then
+    modules+=(kernelsu.ko)
+  fi
   if [ "$INCLUDE_NOMOUNT" != "false" ]; then
     modules+=(nomount.ko)
   fi
@@ -96,6 +104,11 @@ sha256_of() {
       echo "${mod}: missing"
     fi
   done
+  if [ "$INCLUDE_NOMOUNT" != "false" ] && [ -n "${NOMOUNT_MODULE_ZIP:-}" ] && [ -s "$NOMOUNT_MODULE_ZIP" ]; then
+    echo "$(basename "$NOMOUNT_MODULE_ZIP") (flashable NoMount metamodule):"
+    echo "  Size: $(stat -c%s "$NOMOUNT_MODULE_ZIP") bytes"
+    echo "  SHA256: $(sha256_of "$NOMOUNT_MODULE_ZIP")"
+  fi
   echo
   echo "Kernel configuration"
   echo "--------------------"

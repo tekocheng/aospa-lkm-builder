@@ -19,6 +19,7 @@ ONLY_KERNEL=false
 ONLY_DTB=false
 ONLY_MODULES=false
 ONLY_LKM=false
+INCLUDE_KSU="${INCLUDE_KSU:-true}"
 INCLUDE_NOMOUNT="${INCLUDE_NOMOUNT:-true}"
 TARGET=
 DTB_WILDCARD="*"
@@ -33,6 +34,7 @@ while [ $# -gt 0 ]; do
         -d | --only-dtb) ONLY_DTB=true ;;
         -m | --only-modules) ONLY_MODULES=true ;;
         -l | --only-lkm) ONLY_LKM=true ;;
+        --no-ksu) INCLUDE_KSU=false ;;
         --no-nomount) INCLUDE_NOMOUNT=false ;;
         *) TARGET="$1" ;;
     esac
@@ -139,9 +141,16 @@ build_lkm() {
     m INSTALL_MOD_PATH=modules INSTALL_MOD_STRIP=1 modules_install
     modules_out="out/modules/lib/modules/$(ls -t out/modules/lib/modules/ | head -n1)"
 
-    local required_modules="kernelsu"
+    local required_modules=""
+    if [ "$INCLUDE_KSU" = "true" ]; then
+        required_modules="$required_modules kernelsu"
+    fi
     if [ "$INCLUDE_NOMOUNT" = "true" ]; then
-        required_modules="kernelsu nomount"
+        required_modules="$required_modules nomount"
+    fi
+    if [ -z "$required_modules" ]; then
+        echo_e "Neither KernelSU nor NoMount is enabled; nothing to build!"
+        exit 1
     fi
 
     for name in $required_modules; do
@@ -274,8 +283,12 @@ m $DEFCONFIG
 m ./scripts/kconfig/merge_config.sh $DEFCONFIGS vendor/${TARGET}_GKI.config
 scripts/config --file out/.config \
     --set-str LOCALVERSION "-${KERNEL_NAME}$(get_trees_rev)" \
-    -d LOCALVERSION_AUTO \
-    -m CONFIG_KSU
+    -d LOCALVERSION_AUTO
+if [ "$INCLUDE_KSU" = "true" ]; then
+    scripts/config --file out/.config -m CONFIG_KSU
+else
+    scripts/config --file out/.config -d CONFIG_KSU
+fi
 if [ "$INCLUDE_NOMOUNT" = "true" ]; then
     scripts/config --file out/.config -m CONFIG_NOMOUNT
 else
