@@ -8,7 +8,7 @@ This repository is intentionally LKM-only. It does not build or package a kernel
 
 ## KernelSU variants
 
-Run **Actions → KernelSU LKM → Run workflow**, select the AOSPA source branch (`calcite` by default, `beryl`, or `vauxite`), then select one KernelSU variant — or `All` to build all five variants in parallel. **KernelSU-Official is the default**; the other four are optional alternatives:
+Run **Actions → KernelSU LKM → Run workflow**, select the AOSPA source branch (`calcite` by default, `beryl`, or `vauxite`), then select one KernelSU variant — `NoMount-only` to build & repack only the NoMount metamodule, or `All` to build all five KernelSU variants in parallel. **KernelSU-Official is the default**; the other four are optional alternatives:
 
 | Workflow choice | Upstream repository | Tracked branch | Build output |
 | --- | --- | --- | --- |
@@ -17,17 +17,20 @@ Run **Actions → KernelSU LKM → Run workflow**, select the AOSPA source branc
 | `BakaSU` | [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) | `main` | `kernelsu.ko` |
 | `SukiSU-Nova` | [SukiSU-Nova/SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) | `main` | `kernelsu.ko` |
 | `KernelSU-Next` | [KernelSU-Next/KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) | `dev` | `kernelsu.ko` |
-| `All` | Builds all five variants above in a parallel matrix (`fail-fast: false`) | Per variant | Separate artifact per variant |
+| `NoMount-only` | [maxsteeel/nomount](https://github.com/maxsteeel/nomount) | Latest release tag | `NoMount-marble-*.zip` + `nomount.ko` |
+| `All` | Builds all five KernelSU variants above in a parallel matrix (`fail-fast: false`) | Per variant | Separate artifact per variant |
 
-Each choice is mapped to an upstream repository and branch in the workflow. By default no commit or tag is pinned: every run builds the latest head of that branch, and the resolved commit is recorded in `build-info.txt`. You can optionally override the ref with `ksu_ref` (single-variant runs only) or `nomount_ref` to rebuild or bisect a specific commit, tag, or branch.
+Each choice is mapped to an upstream repository and branch in the workflow. By default no commit or tag is pinned: every run builds the latest head of that branch, and the resolved commit is recorded in `build-info.txt`. You can optionally override the ref with `ksu_ref` (single-variant KernelSU runs only) or `nomount_ref` to rebuild or bisect a specific commit, tag, or branch.
 
 > These are alternative KernelSU implementations. Build and use only one variant at a time; do not mix their kernel modules or manager applications.
 
-## NoMount companion LKM
+## NoMount companion LKM & flashable metamodule
 
-NoMount is built as a **companion LKM** by default (`include_nomount: true`) in the same run as the selected KernelSU variant. It is not another KernelSU choice and does not replace KernelSU. The workflow uses the latest [maxsteeel/nomount](https://github.com/maxsteeel/nomount) (or an optional `nomount_ref`), applies its kernel setup, enables `CONFIG_NOMOUNT=m`, and produces `nomount.ko` alongside `kernelsu.ko`.
+NoMount is built as a **companion LKM** by default (`include_nomount: true`) in the same run as the selected KernelSU variant, or standalone via `ksu_variant: NoMount-only`. It is not another KernelSU choice and does not replace KernelSU. The workflow uses the latest [maxsteeel/nomount](https://github.com/maxsteeel/nomount) release tag (or an optional `nomount_ref`), applies its kernel setup, enables `CONFIG_NOMOUNT=m`, and produces `nomount.ko`.
 
-Uncheck `include_nomount` if you want to build `kernelsu.ko` only. When enabled, both modules are required outputs and their `vermagic` strings are verified to match.
+After compilation, [`scripts/repack-nomount.sh`](scripts/repack-nomount.sh) automatically downloads the matching official NoMount release ZIP, removes all generic GKI LKMs, places the marble-compiled module at `lkm/nomount-android12-5.10.ko`, removes `updateJson=` from `module.prop` (so KernelSU Manager does not accidentally overwrite it with generic GKI LKMs), and outputs a ready-to-flash **`NoMount-marble-<branch>-<tag>.zip`**.
+
+Uncheck `include_nomount` if you want to build `kernelsu.ko` only. When both KernelSU and NoMount are enabled, their `vermagic` strings are verified to match.
 
 ## Run a build
 
@@ -35,18 +38,25 @@ Uncheck `include_nomount` if you want to build `kernelsu.ko` only. When enabled,
 2. Select **KernelSU LKM**.
 3. Click **Run workflow**.
 4. Choose `calcite` (default), `beryl`, or `vauxite` as the AOSPA source branch.
-5. Choose the desired KernelSU variant (or `All` to build all five in parallel).
-6. Optionally toggle `include_nomount`, set custom `ksu_ref`/`nomount_ref` overrides, or enable `notify_telegram`.
-7. Wait for the job(s) to finish and download the artifact(s).
+5. Choose the desired KernelSU variant, `NoMount-only`, or `All` (builds all five KernelSU variants in parallel).
+6. Optionally toggle `include_nomount`, set custom `ksu_ref`/`nomount_ref` overrides, enable `publish_release` (creates a GitHub Release with all assets and `SHA256SUMS.txt`), or enable `notify_telegram`.
+7. Wait for the job(s) to finish and download the artifact(s) or GitHub Release assets.
 
-The artifact name includes the selected variant, for example `kernelsu-lkm-KOWX712`.
+The artifact name includes the selected variant, for example `kernelsu-lkm-KOWX712` (or `nomount-lkm-marble` for `NoMount-only`).
 
 Each artifact contains:
 
-- `kernelsu.ko` — the selected KernelSU LKM.
-- `nomount.ko` — the NoMount companion LKM (when `include_nomount` is enabled).
-- `build-info.txt` — build type, selected variant, resolved KernelSU and NoMount commits, KernelSU version, module sizes, `vermagic` strings, `SHA256` checksums, selected AOSPA branch, builder commit, toolchain, and source revisions.
+- `kernelsu.ko` — the selected KernelSU LKM (omitted for `NoMount-only`).
+- `NoMount-marble-<branch>-<tag>.zip` — flashable NoMount metamodule ZIP repacked with `lkm/nomount-android12-5.10.ko` (when `include_nomount` is enabled).
+- `nomount.ko` — the raw NoMount companion LKM (when `include_nomount` is enabled).
+- `build-info.txt` — build type, selected variant, resolved KernelSU and NoMount commits/tags, KernelSU version, module sizes, `vermagic` strings, `SHA256` checksums, selected AOSPA branch, builder commit, toolchain, and source revisions.
 - `resolved-manifest.xml` — exact Repo project revisions synchronized for that run.
+
+## How to use
+
+1. **Verify compatibility:** Compare `Vermagic` in `build-info.txt` (or the Telegram/Release summary) against `uname -r` on your AOSPA marble device.
+2. **Install KernelSU (`kernelsu.ko`):** Extract `kernelsu.ko` and patch your matching `init_boot.img` using the corresponding KernelSU Manager app (LKM mode) or `ksud boot-patch`, then flash the patched `init_boot.img` via fastboot. Do **not** flash the `kernelsu-lkm-*.zip` bundle in recovery or KernelSU Manager.
+3. **Install NoMount (`NoMount-marble-*.zip`):** Once rooted with KernelSU/APatch, flash **`NoMount-marble-<branch>-<tag>.zip`** directly in the **Modules** tab of KernelSU Manager / APatch and reboot.
 
 ## Build environment
 
@@ -83,6 +93,8 @@ The workflow validates that `out/kernelsu.ko` (and `out/nomount.ko` when `includ
 │       └── setlocalversion
 ├── scripts/
 │   ├── notify-telegram.sh
+│   ├── prepare-release.sh
+│   ├── repack-nomount.sh
 │   ├── validate.sh
 │   └── write-build-info.sh
 ├── manifest.xml
@@ -95,7 +107,7 @@ The workflow validates that `out/kernelsu.ko` (and `out/nomount.ko` when `includ
 - The workflow does not build the matching kernel Image. Use a compatible AOSPA marble kernel separately.
 - Compare `build-info.txt` and `resolved-manifest.xml` with the kernel build you intend to use. If the kernel source, configuration, symbol versions, or relevant toolchain differ, rebuild the LKM against the matching source state.
 - The five KernelSU variants are alternatives, not add-ons to install together. NoMount is built separately as the companion LKM for the selected variant.
-- This repository builds the selected KernelSU LKM and NoMount LKM; it does not package manager APKs or flashable ZIPs.
+- This repository builds the selected KernelSU LKM and repacks the NoMount metamodule ZIP; it does not package manager APKs or flashable kernel ZIPs.
 
 ## Updating variants
 
@@ -105,7 +117,7 @@ If a build breaks after an upstream change, compare the commits recorded in `bui
 
 ## Telegram notifications
 
-The workflow has an optional **Notify Telegram** checkbox (unchecked by default). Enable it when starting a run to send a message when the build succeeds, fails, or is cancelled. Forks can leave it unchecked and build normally. When enabled, add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. On a successful build, the workflow also packages the modules and metadata into a ZIP and uploads it as a Telegram document (set repository variable `TELEGRAM_SEND_ZIP=false` to send text only). The message names the source branch and KernelSU variant. A successful build shows the app link of the selected variant with the numeric KernelSU version printed during the build (falling back to the short commit `(g<8 hex>)`), the NoMount commit (when enabled), the module `vermagic`, and a modules-only reminder; change a link in the `apk=` line of its variant in the *Resolve KernelSU variant* step. A failed or cancelled build (or an oversized/failed ZIP upload) includes the run link for logs or downloads. A failed notification never fails the build.
+The workflow has an optional **Notify Telegram** checkbox (unchecked by default). Enable it when starting a run to send a message when the build succeeds, fails, or is cancelled. Forks can leave it unchecked and build normally. When enabled, add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. On a successful build, the workflow uploads the LKM bundle ZIP (for KernelSU builds) and also uploads the standalone flashable `NoMount-marble-*.zip` metamodule directly (once per run for `All`, or as the primary upload for `NoMount-only`; set repository variable `TELEGRAM_SEND_ZIP=false` to send text only). The message names the source branch and KernelSU variant. A successful build shows the app link of the selected variant with the numeric KernelSU version printed during the build (falling back to the short commit `(g<8 hex>)`), the NoMount tag/commit (when enabled), the module `vermagic`, and a clear reminder of what is or isn't flashable; change a link in the `apk=` line of its variant in the *Resolve KernelSU variant* step. A failed or cancelled build (or an oversized/failed ZIP upload) includes the run link for logs or downloads. A failed notification never fails the build.
 
 ## Cleanup workflow
 
