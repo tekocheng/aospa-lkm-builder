@@ -3,11 +3,16 @@
 # for Xiaomi marble, removing generic GKI LKMs and disabling upstream auto-updates.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "$SCRIPT_DIR/lib/common.sh"
+
 NOMOUNT_KO="${NOMOUNT_KO:-}"
 OUT_ZIP="${OUT_ZIP:-}"
 SOURCE_BRANCH="${SOURCE_BRANCH:-calcite}"
 NOMOUNT_REPO="${NOMOUNT_REPO:-maxsteeel/nomount}"
 NOMOUNT_TAG="${NOMOUNT_TAG:-}"
+NOMOUNT_REF="${NOMOUNT_REF:-}"
 LKM_VERMAGIC="${LKM_VERMAGIC:-}"
 UPSTREAM_ZIP="${UPSTREAM_ZIP:-}"
 
@@ -16,19 +21,16 @@ if [[ -z "$NOMOUNT_KO" || ! -s "$NOMOUNT_KO" ]]; then
   exit 1
 fi
 if [[ -z "$OUT_ZIP" ]]; then
-  echo "Error: OUT_ZIP must be set" >&2
-  exit 1
+  nomount_label="${NOMOUNT_TAG:-g${NOMOUNT_REF:0:8}}"
+  OUT_ZIP="NoMount-marble-${SOURCE_BRANCH}-${nomount_label}.zip"
 fi
 
 if [[ -n "${NOMOUNT_KO_NAME:-}" ]]; then
   ko_name="$NOMOUNT_KO_NAME"
 else
-  kver="$(printf '%s' "$LKM_VERMAGIC" | grep -oE '^[0-9]+\.[0-9]+' || true)"
-  akver="$(printf '%s' "$LKM_VERMAGIC" | grep -oE 'android[0-9]+' | head -n1 || true)"
-  kver="${kver:-5.10}"
-  akver="${akver:-android12}"
-  ko_name="nomount-${akver}-${kver}.ko"
+  ko_name="$(nomount_ko_name_from_vermagic "$LKM_VERMAGIC")"
 fi
+ko_rel_path="lkm/${ko_name}"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -48,7 +50,7 @@ fetch_release_zip() {
 
   python3 - "$json_file" <<'PY'
 import json, sys
-data = json.load(open(sys.argv[1]))
+data = json.load(open(sys.argv[1], encoding="utf-8"))
 tag = data.get("tag_name", "")
 assets = [a for a in data.get("assets", []) if a.get("name", "").endswith(".zip")]
 if not assets:
@@ -106,7 +108,7 @@ fi
 # Replace generic GKI LKMs with our marble-built nomount.ko
 mkdir -p "$work/mod/lkm"
 rm -f "$work"/mod/lkm/nomount*.ko
-cp "$NOMOUNT_KO" "$work/mod/lkm/${ko_name}"
+cp "$NOMOUNT_KO" "$work/mod/${ko_rel_path}"
 
 # Remove updateJson so KernelSU Manager does not overwrite the marble LKM with generic GKI LKMs
 python3 - "$work/mod/module.prop" "$SOURCE_BRANCH" <<'PY'
@@ -131,10 +133,10 @@ mkdir -p "$(dirname "$OUT_ZIP")"
 out_abs="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$OUT_ZIP")"
 rm -f "$out_abs"
 
-python3 - "$work/mod" "$out_abs" "$ko_name" <<'PY'
+python3 - "$work/mod" "$out_abs" "$ko_rel_path" <<'PY'
 import os, sys, zipfile
 
-src_dir, out_zip, ko_name = sys.argv[1], sys.argv[2], sys.argv[3]
+src_dir, out_zip, expected_ko = sys.argv[1], sys.argv[2], sys.argv[3]
 with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
     for root, dirs, files in os.walk(src_dir):
         dirs.sort()
@@ -151,7 +153,6 @@ with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslev
 
 with zipfile.ZipFile(out_zip, "r") as zf:
     names = set(zf.namelist())
-    expected_ko = f"lkm/{ko_name}"
     for req in ("module.prop", "customize.sh", expected_ko):
         if req not in names:
             sys.exit(f"Repacked ZIP missing required entry: {req}")
@@ -160,4 +161,6 @@ with zipfile.ZipFile(out_zip, "r") as zf:
         sys.exit(f"Repacked ZIP still contains unexpected LKMs: {other_kos}")
 PY
 
-echo "Repacked NoMount module (${release_tag}) -> ${OUT_ZIP} (lkm/${ko_name}, $(stat -c%s "$out_abs") bytes)"
+append_github_env "NOMOUNT_MODULE_ZIP" "$OUT_ZIP"
+append_github_env "NOMOUNT_KO_PATH" "$ko_rel_path"
+echo "Repacked NoMount module (${release_tag}) -> ${OUT_ZIP} (${ko_rel_path}, $(stat -c%s "$out_abs") bytes)"

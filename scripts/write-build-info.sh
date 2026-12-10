@@ -1,45 +1,15 @@
 #!/usr/bin/env bash
+# Write build-info.txt and resolved-manifest.xml for the current LKM build.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "$SCRIPT_DIR/lib/common.sh"
+
 KERNEL_TREE="${KERNEL_TREE:-$ROOT/kernel_platform/xiaomi/sm8450}"
 INFO="${INFO:-$ROOT/build-info.txt}"
 INCLUDE_KSU="${INCLUDE_KSU:-true}"
 INCLUDE_NOMOUNT="${INCLUDE_NOMOUNT:-true}"
-
-revision() {
-  local path="$1"
-  if git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    printf '%s' "$(git -C "$path" rev-parse HEAD)"
-  else
-    printf '%s' "unavailable"
-  fi
-}
-
-vermagic_of() {
-  local ko="$1" val="" modinfo_bin=""
-  if command -v modinfo >/dev/null 2>&1; then
-    modinfo_bin="$(command -v modinfo)"
-  elif [ -x /sbin/modinfo ]; then
-    modinfo_bin="/sbin/modinfo"
-  fi
-  if [ -n "$modinfo_bin" ]; then
-    val="$("$modinfo_bin" -F vermagic "$ko" 2>/dev/null | head -n1 || true)"
-  fi
-  if [ -z "$val" ] && command -v strings >/dev/null 2>&1; then
-    val="$(strings "$ko" | grep -m1 '^vermagic=' | cut -d= -f2- || true)"
-  fi
-  printf '%s' "${val:-unavailable}"
-}
-
-sha256_of() {
-  local file="$1"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$file" | awk '{print $1}'
-  else
-    printf '%s' "unavailable"
-  fi
-}
 
 {
   echo "Build metadata"
@@ -96,9 +66,10 @@ sha256_of() {
   for mod in "${modules[@]}"; do
     ko_path="$KERNEL_TREE/out/$mod"
     if [ -s "$ko_path" ]; then
+      vermagic_val="$(vermagic_of "$ko_path")"
       echo "${mod}:"
       echo "  Size: $(stat -c%s "$ko_path") bytes"
-      echo "  Vermagic: $(vermagic_of "$ko_path")"
+      echo "  Vermagic: ${vermagic_val:-unavailable}"
       echo "  SHA256: $(sha256_of "$ko_path")"
     else
       echo "${mod}: missing"
@@ -107,6 +78,7 @@ sha256_of() {
   if [ "$INCLUDE_NOMOUNT" != "false" ] && [ -n "${NOMOUNT_MODULE_ZIP:-}" ] && [ -s "$NOMOUNT_MODULE_ZIP" ]; then
     echo "$(basename "$NOMOUNT_MODULE_ZIP") (flashable NoMount metamodule):"
     echo "  Size: $(stat -c%s "$NOMOUNT_MODULE_ZIP") bytes"
+    [ -n "${NOMOUNT_KO_PATH:-}" ] && echo "  Module LKM: ${NOMOUNT_KO_PATH}"
     echo "  SHA256: $(sha256_of "$NOMOUNT_MODULE_ZIP")"
   fi
   echo

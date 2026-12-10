@@ -10,6 +10,7 @@ fi
 
 include_ksu="${INCLUDE_KSU:-true}"
 include_nomount="${INCLUDE_NOMOUNT:-true}"
+nomount_ko_path="${NOMOUNT_KO_PATH:-lkm/nomount-android12-5.10.ko}"
 
 case "${JOB_STATUS:-unknown}" in
   success) icon="✅"; word="Build succeeded" ;;
@@ -51,7 +52,7 @@ if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
   [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
 else
   if [[ "${include_ksu}" == "false" ]]; then
-    text+=$'\n\n'"Flashable NoMount metamodule ZIP for KernelSU / APatch (contains lkm/nomount-android12-5.10.ko)."
+    text+=$'\n\n'"Flashable NoMount metamodule ZIP for KernelSU / APatch (contains ${nomount_ko_path})."
   elif [[ "${include_nomount}" == "false" ]]; then
     text+=$'\n\n'"Module only (kernelsu.ko). This is not a flashable kernel zip."
   else
@@ -106,7 +107,7 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${include_ksu}" != "false" && "$
     nm_label="${NOMOUNT_TAG:-${NOMOUNT_REF:0:12}}"
     nm_caption="📦 Flashable NoMount metamodule: marble / ${SOURCE_BRANCH:-?}"
     [[ -n "${nm_label}" ]] && nm_caption+=" (${nm_label})"
-    nm_caption+=$'\n'"Flash directly in KernelSU Manager / APatch (lkm/nomount-android12-5.10.ko)."
+    nm_caption+=$'\n'"Flash directly in KernelSU Manager / APatch (${nomount_ko_path})."
     if send_document "${nomount_zip}" "${nm_caption}"; then
       echo "Telegram flashable NoMount module sent: ${nomount_zip}"
     else

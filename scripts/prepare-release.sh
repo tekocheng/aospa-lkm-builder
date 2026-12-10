@@ -54,6 +54,7 @@ common_vermagic = ""
 common_kernel_rev = ""
 common_nomount_tag = ""
 common_nomount_ref = ""
+common_nomount_ko_path = ""
 nomount_zip_name = ""
 
 for adir in artifact_dirs:
@@ -66,6 +67,8 @@ for adir in artifact_dirs:
         common_nomount_tag = info["NoMount tag"]
     if not common_nomount_ref and info.get("NoMount ref"):
         common_nomount_ref = info["NoMount ref"]
+    if not common_nomount_ko_path and info.get("Module LKM"):
+        common_nomount_ko_path = info["Module LKM"]
 
     # Copy flashable NoMount metamodule ZIP once to top-level release assets
     for nm_zip in sorted(glob.glob(os.path.join(adir, "NoMount-marble-*.zip"))):
@@ -143,10 +146,11 @@ if variants_rows:
     lines.append("")
 
 if nomount_zip_name:
+    ko_label = common_nomount_ko_path or "lkm/nomount-android12-5.10.ko"
     lines.extend([
         "### Flashable NoMount Metamodule",
         "",
-        f"- **`{nomount_zip_name}`** — pre-repacked with `lkm/nomount-android12-5.10.ko` built for this kernel. Flash directly in **KernelSU Manager** or **APatch** (Modules tab) and reboot.",
+        f"- **`{nomount_zip_name}`** — pre-repacked with `{ko_label}` built for this kernel. Flash directly in **KernelSU Manager** or **APatch** (Modules tab) and reboot.",
         "",
     ])
 
