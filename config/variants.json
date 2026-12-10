@@ -1,0 +1,41 @@
+{
+  "branches": [
+    "calcite",
+    "beryl",
+    "vauxite"
+  ],
+  "default_branch": "calcite",
+  "default_variant": "KernelSU-Official",
+  "nomount": {
+    "repo": "maxsteeel/nomount",
+    "default_kver": "5.10",
+    "default_akver": "android12"
+  },
+  "variants": {
+    "KernelSU-Official": {
+      "repo": "tiann/KernelSU",
+      "branch": "main",
+      "apk": "https://t.me/KernelSU_group/3234"
+    },
+    "KOWX712": {
+      "repo": "KOWX712/KernelSU",
+      "branch": "master",
+      "apk": "https://t.me/kowsu_build"
+    },
+    "BakaSU": {
+      "repo": "Baka-SU/BakaSU",
+      "branch": "main",
+      "apk": "https://t.me/BakaSU_Grp/4"
+    },
+    "SukiSU-Nova": {
+      "repo": "SukiSU-Nova/SukiSU-Nova",
+      "branch": "main",
+      "apk": "https://t.me/Sukiksu/7114"
+    },
+    "KernelSU-Next": {
+      "repo": "KernelSU-Next/KernelSU-Next",
+      "branch": "dev",
+      "apk": "https://t.me/ksunext_ci"
+    }
+  }
+}

@@ -61,13 +61,8 @@ runs:
         SOURCE_BRANCH: ${{ inputs.source-branch }}
       run: |
         set -euo pipefail
-        case "$SOURCE_BRANCH" in
-          calcite|beryl|vauxite) ;;
-          *) echo "Unsupported source branch: $SOURCE_BRANCH" >&2; exit 1 ;;
-        esac
         MANIFEST_FILE="${RUNNER_TEMP:-/tmp}/manifest-${SOURCE_BRANCH}.xml"
-        sed -E "s/revision=\"(calcite|beryl|vauxite)\"/revision=\"${SOURCE_BRANCH}\"/g" manifest.xml > "$MANIFEST_FILE"
-        grep -q "revision=\"${SOURCE_BRANCH}\"" "$MANIFEST_FILE"
+        OUT_MANIFEST="$MANIFEST_FILE" bash scripts/prepare-manifest.sh
         repo init --standalone-manifest -u "file://${MANIFEST_FILE}" --depth=1
         repo sync --fail-fast -j8
         test -d kernel_platform/xiaomi/sm8450
