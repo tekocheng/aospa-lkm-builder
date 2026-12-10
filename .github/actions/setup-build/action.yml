@@ -1,5 +1,5 @@
 name: AOSPA Kernel Build Setup
-description: Prepare the GitHub-hosted runner, sync AOSPA sources, and cache the Clang toolchain.
+description: Prepare the GitHub-hosted runner, sync AOSPA sources, and cache Clang (and optional ccache).
 
 inputs:
   clang-dir:
@@ -10,6 +10,22 @@ inputs:
     description: AOSPA Marble kernel and device source branch
     required: false
     default: calcite
+  kernel-ref:
+    description: Optional AOSPA kernel commit SHA or uname -r triple override
+    required: false
+    default: ""
+  use-ccache:
+    description: Enable ccache caching across builds
+    required: false
+    default: "false"
+  cache-suffix:
+    description: Optional suffix to prevent parallel matrix cache collisions
+    required: false
+    default: default
+  gh-token:
+    description: Optional GitHub token for resolving short kernel commit SHAs
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -45,10 +61,16 @@ runs:
 
     - name: Install build dependencies
       shell: bash
+      env:
+        USE_CCACHE: ${{ inputs.use-ccache }}
       run: |
         set -euo pipefail
         sudo apt-get update
-        sudo apt-get install -y bc device-tree-compiler
+        pkgs=(bc device-tree-compiler)
+        if [[ "$USE_CCACHE" == "true" ]]; then
+          pkgs+=(ccache)
+        fi
+        sudo apt-get install -y "${pkgs[@]}"
         sudo curl --fail --location --retry 5 --retry-all-errors \
           https://storage.googleapis.com/git-repo-downloads/repo \
           --output /usr/local/bin/repo
@@ -59,6 +81,8 @@ runs:
       shell: bash
       env:
         SOURCE_BRANCH: ${{ inputs.source-branch }}
+        KERNEL_REF: ${{ inputs.kernel-ref }}
+        GH_TOKEN: ${{ inputs.gh-token }}
       run: |
         set -euo pipefail
         MANIFEST_FILE="${RUNNER_TEMP:-/tmp}/manifest-${SOURCE_BRANCH}.xml"
@@ -66,6 +90,9 @@ runs:
         repo init --standalone-manifest -u "file://${MANIFEST_FILE}" --depth=1
         repo sync --fail-fast -j8
         test -d kernel_platform/xiaomi/sm8450
+        if [[ -n "$KERNEL_REF" ]]; then
+          bash scripts/checkout-kernel-ref.sh
+        fi
         cp -rvf android_kernel_xiaomi_sm8450/. kernel_platform/xiaomi/sm8450/
         sed -i "s/^KERNEL_NAME=.*/KERNEL_NAME=\"${SOURCE_BRANCH}\"/" kernel_platform/xiaomi/sm8450/build.sh
         sed -i 's/\r$//' kernel_platform/xiaomi/sm8450/scripts/setlocalversion
@@ -79,6 +106,32 @@ runs:
         key: ${{ runner.os }}-clang-${{ inputs['clang-dir'] }}
         restore-keys: |
           ${{ runner.os }}-clang-${{ inputs['clang-dir'] }}-
+
+    - name: Cache ccache
+      if: inputs.use-ccache == 'true'
+      uses: actions/cache@v6.1.0
+      with:
+        path: ~/.cache/ccache
+        key: ${{ runner.os }}-ccache-${{ inputs.source-branch }}-${{ inputs['clang-dir'] }}-${{ inputs.cache-suffix }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ${{ runner.os }}-ccache-${{ inputs.source-branch }}-${{ inputs['clang-dir'] }}-${{ inputs.cache-suffix }}-
+          ${{ runner.os }}-ccache-${{ inputs.source-branch }}-${{ inputs['clang-dir'] }}-
+
+    - name: Configure ccache
+      if: inputs.use-ccache == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.cache/ccache"
+        {
+          echo "CCACHE_DIR=$HOME/.cache/ccache"
+          echo "CCACHE_MAXSIZE=4G"
+          echo "CCACHE_COMPRESS=1"
+          echo "CCACHE_NOHASHDIR=1"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+        } >> "$GITHUB_ENV"
+        ccache --zero-stats
+        ccache --show-config | grep -E '^(cache_dir|max_size|compression|hash_dir|base_dir)' || true
 
     - name: Setup Clang
       shell: bash

@@ -17,6 +17,7 @@ NO_LTO=false
 ONLY_CONFIG=false
 INCLUDE_KSU="${INCLUDE_KSU:-true}"
 INCLUDE_NOMOUNT="${INCLUDE_NOMOUNT:-true}"
+USE_CCACHE="${USE_CCACHE:-false}"
 TARGET=""
 
 while [ $# -gt 0 ]; do
@@ -27,6 +28,7 @@ while [ $# -gt 0 ]; do
     -l | --only-lkm | -m | --only-modules) ;;
     --no-ksu) INCLUDE_KSU=false ;;
     --no-nomount) INCLUDE_NOMOUNT=false ;;
+    --ccache) USE_CCACHE=true ;;
     *) TARGET="$1" ;;
   esac
   shift
@@ -73,7 +75,12 @@ get_trees_rev() {
 }
 
 m() {
+  local extra_make=()
+  if [ "$USE_CCACHE" = "true" ] && command -v ccache >/dev/null 2>&1; then
+    extra_make+=(CC="ccache clang")
+  fi
   make -j"$(nproc --all)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+    "${extra_make[@]}" \
     KBUILD_BUILD_USER=github KBUILD_BUILD_HOST=ubuntu \
     DTC_EXT="$PREBUILTS_DIR/bin/dtc" \
     DTC_OVERLAY_TEST_EXT="$PREBUILTS_DIR/bin/ufdt_apply_overlay" \
