@@ -5,7 +5,9 @@ on:
     branches: [main]
     paths:
       - ".github/**"
+      - "config/**"
       - "scripts/**"
+      - "tests/**"
       - "android_kernel_xiaomi_sm8450/**"
       - "manifest.xml"
   pull_request:
@@ -16,12 +18,34 @@ permissions:
 
 jobs:
   validate:
-    name: Check scripts and workflows
+    name: Check scripts, config, and workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout builder
         uses: actions/checkout@v7.0.1
 
-      - name: Validate
+      - name: Install actionlint
+        shell: bash
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL "${base}/${tarball}" -o "${tmp}/${tarball}"
+          curl -fsSL "${base}/actionlint_${ACTIONLINT_VERSION}_checksums.txt" -o "${tmp}/checksums.txt"
+          (cd "$tmp" && grep "  ${tarball}$" checksums.txt | sha256sum -c -)
+          tar -xzf "${tmp}/${tarball}" -C "$tmp" actionlint
+          sudo install -m 0755 "${tmp}/actionlint" /usr/local/bin/actionlint
+          actionlint -version
+
+      - name: Lint workflows with actionlint
+        shell: bash
+        run: actionlint -color
+
+      - name: Validate scripts and run unit tests
+        shell: bash
         run: bash scripts/validate.sh

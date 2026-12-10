@@ -91,12 +91,31 @@ The workflow validates that `out/kernelsu.ko` (and `out/nomount.ko` when `includ
 │   ├── build.sh
 │   └── scripts/
 │       └── setlocalversion
+├── config/
+│   └── variants.json
 ├── scripts/
+│   ├── lib/
+│   │   └── common.sh
 │   ├── notify-telegram.sh
+│   ├── prepare-manifest.sh
+│   ├── prepare-matrix.sh
 │   ├── prepare-release.sh
 │   ├── repack-nomount.sh
+│   ├── resolve-variant.sh
+│   ├── run-lkm-build.sh
+│   ├── setup-ksu.sh
+│   ├── setup-nomount.sh
+│   ├── stage-outputs.sh
 │   ├── validate.sh
 │   └── write-build-info.sh
+├── tests/
+│   ├── test-config.py
+│   ├── test-manifest.sh
+│   ├── test-matrix-and-variants.sh
+│   ├── test-metadata.sh
+│   ├── test-release.sh
+│   ├── test-repack.sh
+│   └── test-telegram.sh
 ├── manifest.xml
 └── README.md
 ```
@@ -111,13 +130,13 @@ The workflow validates that `out/kernelsu.ko` (and `out/nomount.ko` when `includ
 
 ## Updating variants
 
-Sources are not pinned, so there is nothing to bump: each run builds the latest upstream branch head. To add a variant, add a case in **Resolve KernelSU variant** with its repository and branch, and make sure its `kernel/setup.sh` accepts a branch name.
+Sources are not pinned by default, so there is nothing to bump: each run builds the latest upstream branch head. Variant repositories, tracked branches, manager app links, and supported AOSPA source branches are defined in [`config/variants.json`](config/variants.json). To add a variant, add its entry to `config/variants.json` and add its name to the `ksu_variant` dropdown in `.github/workflows/build-lkm.yml` (making sure its `kernel/setup.sh` accepts a branch name).
 
-If a build breaks after an upstream change, compare the commits recorded in `build-info.txt` between a good and a bad run.
+If a build breaks after an upstream change, compare the commits recorded in `build-info.txt` between a good and a bad run, or pass `ksu_ref` / `nomount_ref` to bisect.
 
 ## Telegram notifications
 
-The workflow has an optional **Notify Telegram** checkbox (unchecked by default). Enable it when starting a run to send a message when the build succeeds, fails, or is cancelled. Forks can leave it unchecked and build normally. When enabled, add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. On a successful build, the workflow uploads the LKM bundle ZIP (for KernelSU builds) and also uploads the standalone flashable `NoMount-marble-*.zip` metamodule directly (once per run for `All`, or as the primary upload for `NoMount-only`; set repository variable `TELEGRAM_SEND_ZIP=false` to send text only). The message names the source branch and KernelSU variant. A successful build shows the app link of the selected variant with the numeric KernelSU version printed during the build (falling back to the short commit `(g<8 hex>)`), the NoMount tag/commit (when enabled), the module `vermagic`, and a clear reminder of what is or isn't flashable; change a link in the `apk=` line of its variant in the *Resolve KernelSU variant* step. A failed or cancelled build (or an oversized/failed ZIP upload) includes the run link for logs or downloads. A failed notification never fails the build.
+The workflow has an optional **Notify Telegram** checkbox (unchecked by default). Enable it when starting a run to send a message when the build succeeds, fails, or is cancelled. Forks can leave it unchecked and build normally. When enabled, add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. On a successful build, the workflow uploads the LKM bundle ZIP (for KernelSU builds) and also uploads the standalone flashable `NoMount-marble-*.zip` metamodule directly (once per run for `All`, or as the primary upload for `NoMount-only`; set repository variable `TELEGRAM_SEND_ZIP=false` to send text only). The message names the source branch and KernelSU variant. A successful build shows the app link of the selected variant with the numeric KernelSU version printed during the build (falling back to the short commit `(g<8 hex>)`), the NoMount tag/commit (when enabled), the module `vermagic`, and a clear reminder of what is or isn't flashable; change a manager app link in `config/variants.json`. A failed or cancelled build (or an oversized/failed ZIP upload) includes the run link for logs or downloads. A failed notification never fails the build.
 
 ## Cleanup workflow
 
