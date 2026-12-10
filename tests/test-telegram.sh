@@ -57,8 +57,9 @@ SEND_ZIP=true ZIP_PATH="$tmp/bundle.zip" MAX_ZIP_BYTES=1 run_notify success
 expect oversize 'too large for Telegram'
 expect oversize 'example.invalid/run'
 
-LKM_VERMAGIC='5.10.226-android12-9-calcite-test SMP aarch64' run_notify failure
+LKM_VERMAGIC='5.10.226-android12-9-calcite-test SMP aarch64' ERROR_EXCERPT='fatal error: ksu.h not found' run_notify failure
 expect failure 'example.invalid/run'
+expect failure 'Error: fatal error: ksu.h not found'
 reject failure 'app: '
 reject failure 'Vermagic:'
 reject failure 'not a flashable kernel zip'

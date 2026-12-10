@@ -42,6 +42,7 @@ print("ok  config/variants.json & manifest.xml")
 
 yaml_paths = (
     ".github/workflows/build-lkm.yml",
+    ".github/workflows/check-updates.yml",
     ".github/workflows/cleanup.yml",
     ".github/workflows/validate.yml",
     ".github/dependabot.yml",
@@ -70,6 +71,14 @@ if inputs["ksu_variant"]["default"] != default_variant:
 
 if wf.get("env", {}).get("NOMOUNT_REPO") != nomount_cfg.get("repo"):
     errors.append("build-lkm.yml env.NOMOUNT_REPO does not match config/variants.json nomount.repo")
+
+if len(inputs) > 10:
+    errors.append(f"build-lkm.yml has {len(inputs)} workflow_dispatch inputs (GitHub limit is 10)")
+
+cu = yaml.safe_load(open(".github/workflows/check-updates.yml", encoding="utf-8"))
+cu_inputs = (cu.get(True) or cu.get("on"))["workflow_dispatch"]["inputs"]
+if cu_inputs["source_branch"]["options"] != branches:
+    errors.append("check-updates.yml source_branch options do not match config branches")
 
 if errors:
     sys.exit("\n".join(errors))

@@ -39,8 +39,15 @@ Uncheck `include_nomount` if you want to build `kernelsu.ko` only. When both Ker
 3. Click **Run workflow**.
 4. Choose `calcite` (default), `beryl`, or `vauxite` as the AOSPA source branch.
 5. Choose the desired KernelSU variant, `NoMount-only`, or `All` (builds all five KernelSU variants in parallel).
-6. Optionally toggle `include_nomount`, set custom `ksu_ref`/`nomount_ref` overrides, enable `publish_release` (creates a GitHub Release with all assets and `SHA256SUMS.txt`), or enable `notify_telegram`.
-7. Wait for the job(s) to finish and download the artifact(s) or GitHub Release assets.
+6. Optionally configure:
+   - `include_nomount` — toggle NoMount LKM & flashable metamodule repack (enabled by default).
+   - `kernel_ref` — pin an older AOSPA kernel commit SHA or paste a full `uname -r` revision triple (e.g. `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3`) to match an older installed AOSPA build's `vermagic`.
+   - `ksu_ref` / `nomount_ref` — override the upstream KernelSU or NoMount ref for rebuilds/bisecting.
+   - `use_ccache` — enable `ccache` caching across builds to speed up rebuilds.
+   - `debug_mode` — print full `modinfo` output and always upload `build-output.log` + `out/.config` (failure logs are always uploaded automatically on errors).
+   - `publish_release` — idempotently publish assets, flashable NoMount ZIP, release notes, and `SHA256SUMS.txt` to GitHub Releases.
+   - `notify_telegram` — send build results, `vermagic`, failure error excerpt, and ZIPs to Telegram.
+7. Wait for the job(s) to finish, inspect the **Job Summary**, and download the artifact(s) or GitHub Release assets.
 
 The artifact name includes the selected variant, for example `kernelsu-lkm-KOWX712` (or `nomount-lkm-marble` for `NoMount-only`).
 
@@ -84,6 +91,7 @@ The workflow validates that `out/kernelsu.ko` (and `out/nomount.ko` when `includ
 │   │       └── action.yml
 │   ├── workflows/
 │   │   ├── build-lkm.yml
+│   │   ├── check-updates.yml
 │   │   ├── cleanup.yml
 │   │   └── validate.yml
 │   └── dependabot.yml
@@ -96,25 +104,34 @@ The workflow validates that `out/kernelsu.ko` (and `out/nomount.ko` when `includ
 ├── scripts/
 │   ├── lib/
 │   │   └── common.sh
+│   ├── check-updates.sh
+│   ├── checkout-kernel-ref.sh
 │   ├── notify-telegram.sh
 │   ├── prepare-manifest.sh
 │   ├── prepare-matrix.sh
 │   ├── prepare-release.sh
+│   ├── publish-release.sh
 │   ├── repack-nomount.sh
 │   ├── resolve-variant.sh
 │   ├── run-lkm-build.sh
+│   ├── send-telegram-text.sh
 │   ├── setup-ksu.sh
 │   ├── setup-nomount.sh
 │   ├── stage-outputs.sh
 │   ├── validate.sh
-│   └── write-build-info.sh
+│   ├── write-build-info.sh
+│   └── write-summary.sh
 ├── tests/
+│   ├── test-check-updates.sh
 │   ├── test-config.py
+│   ├── test-kernel-ref.sh
 │   ├── test-manifest.sh
 │   ├── test-matrix-and-variants.sh
 │   ├── test-metadata.sh
 │   ├── test-release.sh
 │   ├── test-repack.sh
+│   ├── test-setup-and-stage.sh
+│   ├── test-summary-and-publish.sh
 │   └── test-telegram.sh
 ├── manifest.xml
 └── README.md
@@ -137,6 +154,10 @@ If a build breaks after an upstream change, compare the commits recorded in `bui
 ## Telegram notifications
 
 The workflow has an optional **Notify Telegram** checkbox (unchecked by default). Enable it when starting a run to send a message when the build succeeds, fails, or is cancelled. Forks can leave it unchecked and build normally. When enabled, add two repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your chat or channel ID; send the bot a message first). Without the secrets the step is skipped. On a successful build, the workflow uploads the LKM bundle ZIP (for KernelSU builds) and also uploads the standalone flashable `NoMount-marble-*.zip` metamodule directly (once per run for `All`, or as the primary upload for `NoMount-only`; set repository variable `TELEGRAM_SEND_ZIP=false` to send text only). The message names the source branch and KernelSU variant. A successful build shows the app link of the selected variant with the numeric KernelSU version printed during the build (falling back to the short commit `(g<8 hex>)`), the NoMount tag/commit (when enabled), the module `vermagic`, and a clear reminder of what is or isn't flashable; change a manager app link in `config/variants.json`. A failed or cancelled build (or an oversized/failed ZIP upload) includes the run link for logs or downloads. A failed notification never fails the build.
+
+## Upstream update monitor
+
+**Check Upstream Updates** ([`.github/workflows/check-updates.yml`](.github/workflows/check-updates.yml)) runs daily at `01:00 UTC` (and on manual dispatch) to compare upstream commits for AOSPA kernel/modules/devicetrees, all configured KernelSU variants, and the latest `maxsteeel/nomount` release tag against the cached state. It writes a comparison table to the Job Summary, notifies Telegram when updates are found, and can optionally trigger `build-lkm.yml` (via manual `trigger_build` input or repository variable `AUTO_BUILD_ON_UPDATE=true`).
 
 ## Cleanup workflow
 
