@@ -1,0 +1,85 @@
+name: Check Upstream Updates
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: AOSPA Marble source branch to monitor
+        required: true
+        type: choice
+        default: calcite
+        options:
+          - calcite
+          - beryl
+          - vauxite
+      notify_telegram:
+        description: Send Telegram notification (on manual runs, sends status even without updates)
+        required: false
+        type: boolean
+        default: true
+      trigger_build:
+        description: Automatically trigger KernelSU LKM build when updates are detected
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: check-upstream-updates-${{ inputs.source_branch || 'calcite' }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check upstream repos (${{ inputs.source_branch || 'calcite' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout config and scripts
+        uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: |
+            config
+            scripts
+
+      - name: Restore previous upstream state
+        uses: actions/cache@v6.1.0
+        with:
+          path: state
+          key: upstream-state-${{ inputs.source_branch || 'calcite' }}-${{ github.run_id }}
+          restore-keys: |
+            upstream-state-${{ inputs.source_branch || 'calcite' }}-
+
+      - name: Check upstream commits and releases
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ inputs.source_branch || 'calcite' }}
+        run: bash scripts/check-updates.sh
+
+      - name: Notify Telegram
+        if: (steps.check.outputs.has_updates == 'true' || github.event_name == 'workflow_dispatch') && (github.event_name != 'workflow_dispatch' || inputs.notify_telegram)
+        continue-on-error: true
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MESSAGE_FILE: state/update-message.txt
+        run: bash scripts/send-telegram-text.sh
+
+      - name: Trigger KernelSU LKM build on updates
+        if: steps.check.outputs.has_updates == 'true' && (inputs.trigger_build || vars.AUTO_BUILD_ON_UPDATE == 'true')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ inputs.source_branch || 'calcite' }}
+        run: |
+          set -euo pipefail
+          gh workflow run build-lkm.yml \
+            -f "source_branch=${SOURCE_BRANCH}" \
+            -f "notify_telegram=true"
