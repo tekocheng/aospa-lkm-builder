@@ -15,6 +15,7 @@ NOMOUNT_TAG="${NOMOUNT_TAG:-}"
 NOMOUNT_REF="${NOMOUNT_REF:-}"
 LKM_VERMAGIC="${LKM_VERMAGIC:-}"
 UPSTREAM_ZIP="${UPSTREAM_ZIP:-}"
+NOMOUNT_SRC_DIR="${NOMOUNT_SRC_DIR:-$ROOT/kernel_platform/xiaomi/sm8450/NoMount/kernel/src}"
 
 if [[ -z "$NOMOUNT_KO" || ! -s "$NOMOUNT_KO" ]]; then
   echo "Error: NOMOUNT_KO must point to a non-empty nomount.ko file" >&2
@@ -104,6 +105,24 @@ if [[ ! -f "$work/mod/module.prop" || ! -f "$work/mod/customize.sh" ]]; then
   echo "Error: upstream NoMount ZIP is missing module.prop or customize.sh" >&2
   exit 1
 fi
+
+# Validate compiled NoMount driver ABI version against NM_REQUIRED_VER in customize.sh
+required_abi="$(grep -m1 -E '^NM_REQUIRED_VER=[0-9]+' "$work/mod/customize.sh" | sed -E 's/^NM_REQUIRED_VER=([0-9]+).*/\1/' || true)"
+driver_abi=""
+if [[ -f "$NOMOUNT_SRC_DIR/nomount.h" ]]; then
+  driver_abi="$(grep -m1 -E '^#define[[:space:]]+NOMOUNT_BASE_VERSION[[:space:]]+"?[0-9]+"?' "$NOMOUNT_SRC_DIR/nomount.h" | sed -E 's/.*NOMOUNT_BASE_VERSION[[:space:]]+"?([0-9]+)"?.*/\1/' || true)"
+fi
+if [[ -n "$required_abi" && -n "$driver_abi" ]]; then
+  if (( driver_abi < required_abi )); then
+    echo "Error: compiled NoMount driver ABI v${driver_abi} is older than module NM_REQUIRED_VER v${required_abi}!" >&2
+    exit 1
+  fi
+  echo "ok  NoMount ABI check passed: driver v${driver_abi} >= required v${required_abi}"
+elif [[ -n "$required_abi" && -d "$NOMOUNT_SRC_DIR" ]]; then
+  echo "::warning::Could not parse NOMOUNT_BASE_VERSION from ${NOMOUNT_SRC_DIR}/nomount.h (module requires v${required_abi})" >&2
+fi
+[[ -n "$driver_abi" ]] && append_github_env "NOMOUNT_ABI_VERSION" "$driver_abi"
+[[ -n "$required_abi" ]] && append_github_env "NOMOUNT_REQUIRED_ABI" "$required_abi"
 
 # Replace generic GKI LKMs with our marble-built nomount.ko
 mkdir -p "$work/mod/lkm"

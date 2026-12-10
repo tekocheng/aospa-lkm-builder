@@ -30,6 +30,11 @@ on:
         required: false
         type: boolean
         default: true
+      kernel_ref:
+        description: Optional AOSPA kernel SHA or uname -r triple override (e.g. 4512be1ce8 or 5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3)
+        required: false
+        type: string
+        default: ""
       ksu_ref:
         description: Optional KernelSU commit, tag, or branch override (blank = latest branch head; not allowed with All/NoMount-only)
         required: false
@@ -40,6 +45,16 @@ on:
         required: false
         type: string
         default: ""
+      use_ccache:
+        description: Enable ccache caching across builds to speed up rebuilds
+        required: false
+        type: boolean
+        default: false
+      debug_mode:
+        description: Enable verbose modinfo diagnostics and always upload build-output.log + .config
+        required: false
+        type: boolean
+        default: false
       publish_release:
         description: Publish build outputs and flashable NoMount module to GitHub Releases
         required: false
@@ -105,6 +120,10 @@ jobs:
         with:
           clang-dir: ${{ env.CLANG_DIR }}
           source-branch: ${{ inputs.source_branch }}
+          kernel-ref: ${{ inputs.kernel_ref }}
+          use-ccache: ${{ inputs.use_ccache }}
+          cache-suffix: ${{ matrix.ksu_variant }}
+          gh-token: ${{ github.token }}
 
       - name: Resolve KernelSU variant
         id: ksu
@@ -136,6 +155,8 @@ jobs:
           CLANG_DIR: ${{ env.CLANG_DIR }}
           INCLUDE_KSU: ${{ steps.ksu.outputs.include_ksu }}
           INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+          USE_CCACHE: ${{ inputs.use_ccache }}
+          DEBUG_MODE: ${{ inputs.debug_mode }}
         run: bash scripts/run-lkm-build.sh
 
       - name: Repack NoMount metamodule ZIP
@@ -159,7 +180,11 @@ jobs:
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           INCLUDE_KSU: ${{ steps.ksu.outputs.include_ksu }}
           INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+          USE_CCACHE: ${{ inputs.use_ccache }}
+          KSU_MANAGER_PKG: ${{ env.KSU_MANAGER_PKG }}
+          KSU_MANAGER_HASH: ${{ env.KSU_MANAGER_HASH }}
           NOMOUNT_TAG: ${{ env.NOMOUNT_TAG }}
+          NOMOUNT_ABI_VERSION: ${{ env.NOMOUNT_ABI_VERSION }}
           NOMOUNT_MODULE_ZIP: ${{ env.NOMOUNT_MODULE_ZIP }}
           NOMOUNT_KO_PATH: ${{ env.NOMOUNT_KO_PATH }}
         run: bash scripts/stage-outputs.sh
@@ -173,6 +198,20 @@ jobs:
           compression-level: 9
           retention-days: 14
 
+      - name: Upload debug logs
+        if: failure() || inputs.debug_mode
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: debug-logs-${{ matrix.ksu_variant }}
+          path: |
+            build-output.log
+            kernel_platform/xiaomi/sm8450/out/.config
+            build-info.txt
+          if-no-files-found: ignore
+          compression-level: 9
+          retention-days: 3
+
       - name: Package LKM files for Telegram
         if: success() && inputs.notify_telegram && steps.ksu.outputs.include_ksu == 'true'
         continue-on-error: true
@@ -185,6 +224,30 @@ jobs:
           if compgen -G 'lkm-dist/*.ko' > /dev/null; then
             (cd lkm-dist && zip -9 "../kernelsu-lkm-${KSU_VARIANT}-r${RUN_NUMBER}.zip" ./*)
           fi
+
+      - name: Write job summary
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+          INCLUDE_KSU: ${{ steps.ksu.outputs.include_ksu }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+          USE_CCACHE: ${{ inputs.use_ccache }}
+          RUN_NUMBER: ${{ github.run_number }}
+          KSU_REF: ${{ env.KSU_REF }}
+          KSU_VERSION: ${{ env.KSU_VERSION }}
+          KSU_MANAGER_PKG: ${{ env.KSU_MANAGER_PKG }}
+          KSU_MANAGER_HASH: ${{ env.KSU_MANAGER_HASH }}
+          LKM_VERMAGIC: ${{ env.LKM_VERMAGIC }}
+          NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
+          NOMOUNT_TAG: ${{ env.NOMOUNT_TAG }}
+          NOMOUNT_ABI_VERSION: ${{ env.NOMOUNT_ABI_VERSION }}
+          NOMOUNT_REQUIRED_ABI: ${{ env.NOMOUNT_REQUIRED_ABI }}
+          NOMOUNT_KO_PATH: ${{ env.NOMOUNT_KO_PATH }}
+        run: bash scripts/write-summary.sh
 
       - name: Notify Telegram
         if: always() && inputs.notify_telegram
@@ -203,6 +266,7 @@ jobs:
           KSU_REF: ${{ env.KSU_REF }}
           KSU_VERSION: ${{ env.KSU_VERSION }}
           LKM_VERMAGIC: ${{ env.LKM_VERMAGIC }}
+          ERROR_EXCERPT: ${{ env.ERROR_EXCERPT }}
           APK_URL: ${{ steps.ksu.outputs.apk }}
           NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
           NOMOUNT_TAG: ${{ env.NOMOUNT_TAG }}
@@ -238,17 +302,11 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash scripts/prepare-release.sh
 
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           KSU_VARIANT: ${{ inputs.ksu_variant }}
           RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          tag="lkm-${SOURCE_BRANCH}-r${RUN_NUMBER}"
-          title="AOSPA Marble LKM (${SOURCE_BRANCH} · ${KSU_VARIANT} · r${RUN_NUMBER})"
-          gh release create "$tag" release-assets/* \
-            --title "$title" \
-            --notes-file release-notes.md
+        run: bash scripts/publish-release.sh

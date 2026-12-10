@@ -26,17 +26,21 @@ INCLUDE_NOMOUNT="${INCLUDE_NOMOUNT:-true}"
   echo "Runner: ${RUNNER_OS:-unknown}"
   echo "Build UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
   echo "Clang: ${CLANG_DIR:-unknown}"
+  echo "ccache enabled: ${USE_CCACHE:-false}"
   echo "KernelSU enabled: ${INCLUDE_KSU}"
   if [ "$INCLUDE_KSU" != "false" ]; then
     echo "KernelSU variant: ${KSU_VARIANT:-unknown}"
     echo "KernelSU repository: ${KSU_REPO:-unknown}"
     echo "KernelSU ref: ${KSU_REF:-unknown}"
     echo "KernelSU version: ${KSU_VERSION:-unknown}"
+    [ -n "${KSU_MANAGER_PKG:-}" ] && echo "KernelSU manager package: ${KSU_MANAGER_PKG}"
+    [ -n "${KSU_MANAGER_HASH:-}" ] && echo "KernelSU manager signature hash: ${KSU_MANAGER_HASH}"
   fi
   echo "NoMount enabled: ${INCLUDE_NOMOUNT}"
   if [ "$INCLUDE_NOMOUNT" != "false" ]; then
     echo "NoMount repository: ${NOMOUNT_REPO:-maxsteeel/nomount}"
     [ -n "${NOMOUNT_TAG:-}" ] && echo "NoMount tag: ${NOMOUNT_TAG}"
+    [ -n "${NOMOUNT_ABI_VERSION:-}" ] && echo "NoMount driver ABI: v${NOMOUNT_ABI_VERSION}"
     echo "NoMount ref: ${NOMOUNT_REF:-unknown}"
   fi
   echo

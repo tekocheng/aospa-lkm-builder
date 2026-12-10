@@ -49,6 +49,7 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && -n "${LKM_VERMAGIC:-}" ]]; then
 fi
 
 if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
+  [[ -n "${ERROR_EXCERPT:-}" ]] && text+=$'\n'"Error: ${ERROR_EXCERPT}"
   [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
 else
   if [[ "${include_ksu}" == "false" ]]; then
